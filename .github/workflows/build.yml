@@ -1,0 +1,170 @@
+name: build-transition
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  OPENWRT_BRANCH: openwrt-25.12
+  DEVICE: jdcloud_re-ss-01
+  TARGET: qualcommax/ipq60xx
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare host
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential bzip2 ca-certificates ccache clang cmake cpio \
+            curl device-tree-compiler dos2unix file flex g++-multilib gawk gcc-multilib \
+            genisoimage gettext git jq libelf-dev libncurses-dev libssl-dev lld llvm \
+            ninja-build patch perl pkgconf python3 python3-dev python3-pyelftools \
+            rsync swig unzip zip wget xz-utils zlib1g-dev zstd dwarves \
+            u-boot-tools e2fsprogs e2tools kmod openssl
+          sudo timedatectl set-timezone Asia/Shanghai
+          echo "RELEASE_TAG=transition-ax1800pro-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
+          nproc
+
+      - name: Resolve OpenWrt source
+        id: src
+        run: |
+          set -euo pipefail
+          OPENWRT_COMMIT=$(git ls-remote https://github.com/openwrt/openwrt.git "refs/heads/${OPENWRT_BRANCH}" | awk '{print $1}')
+          [ -n "$OPENWRT_COMMIT" ] || { echo "ERROR: 无法解析 OpenWrt 分支 ${OPENWRT_BRANCH}"; exit 1; }
+          echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_ENV"
+          echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_OUTPUT"
+
+      - name: Clone OpenWrt and apply patches
+        run: |
+          set -euo pipefail
+          echo "OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}"
+          curl -fL "https://github.com/openwrt/openwrt/archive/${OPENWRT_COMMIT}.tar.gz" -o /tmp/openwrt.tar.gz
+          mkdir -p wrt
+          tar -xzf /tmp/openwrt.tar.gz --strip-components=1 -C wrt
+          cd wrt
+          for p in ../patches/25.12/*.patch; do
+            echo "== apply $p"
+            if patch -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
+              echo "   already applied, skip"
+              continue
+            fi
+            patch -p1 --forward --batch < "$p"
+          done
+          grep -q 'define Device/jdcloud_re-ss-01' target/linux/qualcommax/image/ipq60xx.mk
+          DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
+          [ -f "$DTS" ]
+          grep -q 'IMAGE/factory.bin := append-kernel' target/linux/qualcommax/image/ipq60xx.mk
+          mkdir -p package/luci-app-fwinstaller
+          cp -a ../package/luci-app-fwinstaller/. package/luci-app-fwinstaller/
+          echo "$OPENWRT_COMMIT" > ../openwrt-commit.txt
+          KERNEL_VERSION=$(awk '$1 == "LINUX_VERSION-6.12" && $2 == "=" {print "6.12" $3}' target/linux/generic/kernel-6.12 | head -1)
+          echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_ENV"
+
+      - name: Feeds update and install
+        run: |
+          set -euo pipefail
+          cd wrt
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure minimal transition firmware
+        run: |
+          set -euo pipefail
+          cd wrt
+          cat > .config <<'EOF'
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq60xx=y
+          CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-theme-bootstrap=y
+          CONFIG_PACKAGE_luci-app-fwinstaller=y
+          CONFIG_PACKAGE_dropbear=y
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_xz-utils=y
+          CONFIG_PACKAGE_xz=y
+          CONFIG_PACKAGE_block-mount=y
+          CONFIG_PACKAGE_kmod-fs-ext4=y
+          CONFIG_PACKAGE_e2fsprogs=y
+          CONFIG_CCACHE=y
+          EOF
+          make defconfig -j"$(nproc)"
+          grep -q '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y' .config
+          grep -q '^CONFIG_PACKAGE_luci-app-fwinstaller=y' .config || { echo "ERROR: fwinstaller 插件未启用"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci=y' .config
+          grep -q '^CONFIG_PACKAGE_curl=y' .config
+
+      - name: Download sources
+        run: |
+          set -euo pipefail
+          cd wrt
+          make download -j"$(nproc)" V=s
+
+      - name: Build firmware
+        run: |
+          set -euo pipefail
+          cd wrt
+          make -j"$(nproc)" V=w 2>&1 | tee /tmp/build.log
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          ls -lh "wrt/bin/targets/${TARGET}/" || true
+          mkdir -p release
+          BIN="wrt/bin/targets/${TARGET}"
+          FACTORY=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*squashfs-factory.bin" | head -1)
+          SYSUM=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*squashfs-sysupgrade.bin" | head -1)
+          MANIFEST=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*.manifest" | head -1)
+          [ -n "$FACTORY" ] && [ -f "$FACTORY" ] || { echo "ERROR: 找不到 factory.bin"; exit 1; }
+          [ -n "$SYSUM" ] && [ -f "$SYSUM" ] || { echo "ERROR: 找不到 sysupgrade.bin"; exit 1; }
+          cp "$FACTORY" release/transition-ax1800pro-factory.bin
+          cp "$SYSUM" release/transition-ax1800pro-sysupgrade.bin
+          [ -n "$MANIFEST" ] && [ -f "$MANIFEST" ] && cp "$MANIFEST" release/transition-ax1800pro.manifest
+          cp repartition/gpt.bin repartition/gpt-backup.bin repartition/LAYOUT.txt release/
+          cp openwrt-commit.txt release/
+          {
+            echo "OPENWRT_COMMIT=${OPENWRT_COMMIT}"
+            echo "OPENWRT_BRANCH=${OPENWRT_BRANCH}"
+            echo "KERNEL_VERSION=${KERNEL_VERSION}"
+            echo "DEVICE=${DEVICE}"
+            echo "RELEASE_TAG=${RELEASE_TAG}"
+          } > release/build-versions.txt
+          (cd release && sha256sum * > sha256sums.txt)
+          ls -lh release
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: transition-ax1800pro
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="AX1800 Pro（JDCloud RE-SS-01）精简过渡/维护固件（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}）
+          - 定位：只用于刷写/切换 iNextOS 与 fnOS；内核/模块/插件均为最小集合，不包含 NAS/Docker/代理等大组件。
+          - 内置 LuCI 插件「系统 → 固件安装器」：选择 iNextOS 或 fnOS，自动下载最新 GitHub Release 到 p27（/mnt/p27），校验 sha256 后刷 p16 内核 + p28 rootfs，不自动重启。
+          - U-Boot Web 刷机：使用 transition-ax1800pro-factory.bin（内核 FIT 前 12MiB + squashfs rootfs）；不要上传 sysupgrade，不要上传 gpt.bin（已经在过渡 GPT 布局时）。刷完重启进入过渡系统。
+          - 管理地址：http://192.168.1.1；默认用户 root，空密码（首次请自行设置密码）。刷机插件会要求再次确认，并保留 p18 过渡系统。
+          - 注意：过渡固件刷写 p16/p28 时请勿断电；完成后手动重启进入目标系统。"
+          gh release create "$RELEASE_TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "AX1800 Pro Transition $RELEASE_TAG" \
+            --notes "$NOTES"
