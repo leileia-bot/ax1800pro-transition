@@ -271,7 +271,7 @@ diff --git a/target/linux/qualcommax/image/ipq60xx.mk b/target/linux/qualcommax/
 index 7e38d38..c9e8c65 100644
 --- a/target/linux/qualcommax/image/ipq60xx.mk
 +++ b/target/linux/qualcommax/image/ipq60xx.mk
-@@ -76,6 +76,18 @@ define Device/glinet_gl-axt1800
+@@ -76,6 +76,21 @@ define Device/glinet_gl-axt1800
  endef
  TARGET_DEVICES += glinet_gl-axt1800
  
