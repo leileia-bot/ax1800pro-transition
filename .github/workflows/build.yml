@@ -66,6 +66,8 @@ jobs:
           DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
           [ -f "$DTS" ]
           grep -q 'IMAGE/factory.bin := append-kernel' target/linux/qualcommax/image/ipq60xx.mk
+          mkdir -p wrt/files && cp -a ../files/. wrt/files/
+          test -x wrt/files/etc/uci-defaults/99-enable-wifi
           mkdir -p package/luci-app-fwinstaller
           cp -a ../package/luci-app-fwinstaller/. package/luci-app-fwinstaller/
           git clone --depth 1 https://github.com/vernesong/OpenClash.git /tmp/OpenClash
