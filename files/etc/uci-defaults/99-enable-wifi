@@ -1,9 +1,32 @@
 #!/bin/sh
-# 首次启动默认启用所有无线 radio（SSID/密码刷入后请在 LuCI 修改）
+# 首次启动默认启用无线，并固定常用信道/频宽：
+# 5G: CN, channel 36, 80MHz (HE80)
+# 2.4G: CN, channel 1, 20MHz (HE20)
 [ -x /sbin/wifi ] || exit 0
 [ -f /etc/config/wireless ] || wifi config >/dev/null 2>&1
+
 for sec in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=wifi-device$/\1/p'); do
+  band="$(uci -q get wireless.$sec.band)"
+  hwmode="$(uci -q get wireless.$sec.hwmode)"
   uci -q set wireless.$sec.disabled='0'
+  case "$band" in
+    5g)
+      uci -q set wireless.$sec.country='CN'
+      uci -q set wireless.$sec.channel='36'
+      uci -q set wireless.$sec.htmode='HE80'
+      ;;
+    2g)
+      uci -q set wireless.$sec.country='CN'
+      uci -q set wireless.$sec.channel='1'
+      uci -q set wireless.$sec.htmode='HE20'
+      ;;
+    *)
+      case "$hwmode" in
+        11a) uci -q set wireless.$sec.country='CN'; uci -q set wireless.$sec.channel='36'; uci -q set wireless.$sec.htmode='HE80' ;;
+        11g) uci -q set wireless.$sec.country='CN'; uci -q set wireless.$sec.channel='1'; uci -q set wireless.$sec.htmode='HE20' ;;
+      esac
+      ;;
+  esac
 done
 uci -q commit wireless
 exit 0
