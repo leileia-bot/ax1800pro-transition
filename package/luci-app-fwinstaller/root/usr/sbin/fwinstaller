@@ -34,9 +34,10 @@ latest_tag() {
 		cat "$cache"
 		return
 	fi
-	tag=$(curl -fsSL --connect-timeout 4 --max-time 8 \
-		"https://api.github.com/repos/$repo/releases/latest" 2>/dev/null \
-		| sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -1)
+	# 不解压 GitHub API（匿名调用容易 403 限流），直接跟随 releases/latest 的 302 跳转
+	tag=$(curl -sSIL --connect-timeout 5 --max-time 12 -o /dev/null \
+		-w '%{url_effective}' "https://github.com/$repo/releases/latest" 2>/dev/null \
+		| sed -n 's#.*/releases/tag/##p' | head -1)
 	if [ -n "$tag" ]; then
 		echo "$tag" > "$cache"
 		echo "$tag"
