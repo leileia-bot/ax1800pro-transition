@@ -68,6 +68,13 @@ jobs:
           grep -q 'IMAGE/factory.bin := append-kernel' target/linux/qualcommax/image/ipq60xx.mk
           mkdir -p package/luci-app-fwinstaller
           cp -a ../package/luci-app-fwinstaller/. package/luci-app-fwinstaller/
+          git clone --depth 1 https://github.com/vernesong/OpenClash.git /tmp/OpenClash
+          cp -a /tmp/OpenClash/luci-app-openclash package/luci-app-openclash
+          mkdir -p package/clash-meta-core
+          cp -a ../package/clash-meta-core/. package/clash-meta-core/
+          mkdir -p dl
+          curl -fL --retry 3 "https://raw.githubusercontent.com/vernesong/OpenClash/core/master/meta/clash-linux-arm64.tar.gz" -o dl/clash-linux-arm64.tar.gz
+          tar -tzf dl/clash-linux-arm64.tar.gz | grep -qx 'clash'
           echo "$OPENWRT_COMMIT" > ../openwrt-commit.txt
           KERNEL_VERSION=$(awk '$1 == "LINUX_VERSION-6.12" && $2 == "=" {print "6.12" $3}' target/linux/generic/kernel-6.12 | head -1)
           echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_ENV"
@@ -91,6 +98,15 @@ jobs:
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_luci-theme-bootstrap=y
           CONFIG_PACKAGE_luci-app-fwinstaller=y
+          # OpenClash + Mihomo (Meta) core, for proxy access to GitHub
+          # CONFIG_PACKAGE_dnsmasq is not set
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_luci-compat=y
+          CONFIG_PACKAGE_kmod-tun=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_luci-app-openclash=y
+          CONFIG_PACKAGE_clash-meta-core=y
           CONFIG_PACKAGE_dropbear=y
           CONFIG_PACKAGE_curl=y
           CONFIG_PACKAGE_ca-bundle=y
@@ -104,6 +120,9 @@ jobs:
           make defconfig -j"$(nproc)"
           grep -q '^CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y' .config
           grep -q '^CONFIG_PACKAGE_luci-app-fwinstaller=y' .config || { echo "ERROR: fwinstaller 插件未启用"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_luci-app-openclash=y' .config || { echo "ERROR: OpenClash 未启用"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_clash-meta-core=y' .config || { echo "ERROR: OpenClash 内核包未启用"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_dnsmasq-full=y' .config || { echo "ERROR: dnsmasq-full 未启用"; exit 1; }
           grep -q '^CONFIG_PACKAGE_luci=y' .config
           grep -q '^CONFIG_PACKAGE_curl=y' .config
 
@@ -159,8 +178,9 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01）精简过渡/维护固件（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}）
-          - 定位：只用于刷写/切换 iNextOS 与 fnOS；内核/模块/插件均为最小集合，不包含 NAS/Docker/代理等大组件。
+          - 定位：用于刷写/切换 iNextOS 与 fnOS，并内置 OpenClash（含 Meta 内核）用于代理访问 GitHub；不含 NAS/Docker 等大组件。
           - 内置 LuCI 插件「系统 → 固件安装器」：选择 iNextOS 或 fnOS，自动下载最新 GitHub Release 到 p27（/mnt/p27），校验 sha256 后刷 p16 内核 + p28 rootfs，不自动重启。
+          - 内置 OpenClash 与 Mihomo (Meta) arm64 内核（/etc/openclash/core/clash_meta），在 LuCI「服务 → OpenClash」导入订阅后启用即可；默认不启动，避免未配置订阅时影响网络。
           - U-Boot Web 刷机：使用 transition-ax1800pro-factory.bin（内核 FIT 前 12MiB + squashfs rootfs）；不要上传 sysupgrade，不要上传 gpt.bin（已经在过渡 GPT 布局时）。刷完重启进入过渡系统。
           - 管理地址：http://192.168.1.1；默认用户 root，空密码（首次请自行设置密码）。刷机插件会要求再次确认，并保留 p18 过渡系统。
           - 注意：过渡固件刷写 p16/p28 时请勿断电；完成后手动重启进入目标系统。"
