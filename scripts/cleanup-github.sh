@@ -55,13 +55,24 @@ while IFS=' ' read -r rid status; do
 	[ -n "${rid:-}" ] || continue
 	[ "$rid" -lt "$GITHUB_RUN_ID" ] || continue
 	if [ "${status:-}" != "completed" ]; then
+		log "取消旧工作流运行: ${rid} (${status:-unknown})"
 		gh api -X POST "${API}/actions/runs/${rid}/cancel" >/dev/null 2>&1 || true
-		sleep 2
+		for _ in $(seq 1 30); do
+			st="$(gh api "${API}/actions/runs/${rid}" --jq '.status // empty' 2>/dev/null || true)"
+			[ "$st" = "completed" ] && break
+			sleep 2
+		done
 	fi
-	log "删除旧工作流运行: ${rid} (${status:-unknown})"
-	if ! retry gh api -X DELETE "${API}/actions/runs/${rid}"; then
-		log "WARN: 删除工作流运行失败: ${rid}"
-	fi
+	log "删除旧工作流运行: ${rid}"
+	ok=0
+	for _ in $(seq 1 6); do
+		if gh api -X DELETE "${API}/actions/runs/${rid}" >/dev/null 2>&1; then
+			ok=1
+			break
+		fi
+		sleep 3
+	done
+	[ "$ok" = 1 ] || log "WARN: 删除工作流运行失败: ${rid}"
 done < <(gh api --paginate "${API}/actions/runs?per_page=100" --jq '.workflow_runs[] | "\(.id) \(.status)"' 2>/dev/null || true)
 
 # 4) 终检：Release / Tag 各最多 1 条，且不再残留比当前更早的工作流运行

@@ -77,29 +77,29 @@ def update_daestudio():
     url = f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{tag}"
     data = http_get(url, timeout=180)
     digest = sha256_bytes(data)
+    top = f"DaeStudio-{ver}"
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
         names = set(tf.getnames())
-    top = f"DaeStudio-{ver}"
-    required = [
-        f"{top}/go.mod",
-        f"{top}/cmd/daed-next",
-        f"{top}/deploy/openwrt/daed-next.init",
-        f"{top}/deploy/openwrt/daestudio.init",
-        f"{top}/deploy/openwrt/daestudio.config",
-        f"{top}/deploy/openwrt/luci.daestudio",
-        f"{top}/deploy/openwrt/luci/menu.json",
-        f"{top}/deploy/openwrt/luci/acl.json",
-        f"{top}/deploy/openwrt/luci/view.js",
-        f"{top}/htdocs/luci-static/resources/daestudio/clash_converter.js",
-        f"{top}/htdocs/luci-static/resources/daestudio/yaml.mjs",
-        f"{top}/htdocs/luci-static/resources/daestudio/YAML-LICENSE",
-    ]
-    missing = [n for n in required if n not in names]
-    if missing:
-        raise RuntimeError(f"DaeStudio 源码包结构异常，缺少 {missing[:5]}（tag={tag}）")
-    gomod = tf.extractfile(f"{top}/go.mod").read().decode("utf-8", "replace")
-    if "module daed-next" not in gomod:
-        raise RuntimeError(f"DaeStudio go.mod 模块名不是 daed-next（tag={tag}）")
+        required = [
+            f"{top}/go.mod",
+            f"{top}/cmd/daed-next",
+            f"{top}/deploy/openwrt/daed-next.init",
+            f"{top}/deploy/openwrt/daestudio.init",
+            f"{top}/deploy/openwrt/daestudio.config",
+            f"{top}/deploy/openwrt/luci.daestudio",
+            f"{top}/deploy/openwrt/luci/menu.json",
+            f"{top}/deploy/openwrt/luci/acl.json",
+            f"{top}/deploy/openwrt/luci/view.js",
+            f"{top}/htdocs/luci-static/resources/daestudio/clash_converter.js",
+            f"{top}/htdocs/luci-static/resources/daestudio/yaml.mjs",
+            f"{top}/htdocs/luci-static/resources/daestudio/YAML-LICENSE",
+        ]
+        missing = [n for n in required if n not in names]
+        if missing:
+            raise RuntimeError(f"DaeStudio 源码包结构异常，缺少 {missing[:5]}（tag={tag}）")
+        gomod = tf.extractfile(f"{top}/go.mod").read().decode("utf-8", "replace")
+        if "module daed-next" not in gomod:
+            raise RuntimeError(f"DaeStudio go.mod 模块名不是 daed-next（tag={tag}）")
     mf = ROOT / "package/luci-app-daed-next/Makefile"
     text = mf.read_text(encoding="utf-8")
     text = set_makefile_var(text, "PKG_VERSION", ver)
