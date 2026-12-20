@@ -33,8 +33,8 @@ function stateLabel(s) {
 }
 function layoutLabel(l) {
 	switch (l) {
-	case 'fnos-new': return '新 GPT（fnOS）：p27 15GiB 系统 + p28 212.48GiB 存储';
-	case 'legacy': return '旧 GPT（iNextOS）：p27 3GiB 下载区 + p28 224.48GiB 系统';
+	case 'fnos-new': return 'fnOS：p27 15GiB 系统 + p28 212.48GiB 存储';
+	case 'legacy': return 'iNextOS：p27 3GiB 下载区 + p28 224.48GiB 系统';
 	default: return '未识别的 GPT 布局';
 	}
 }
@@ -75,7 +75,7 @@ return view.extend({
 			}).catch(function(e) { window.alert('调用失败：' + e); });
 		}
 		function startGpt(sys) {
-			var name = sys === 'fnos' ? 'fnOS 新布局' : 'iNextOS 旧布局';
+			var name = sys === 'fnos' ? 'fnOS' : 'iNextOS';
 			runCmd([ 'gpt', sys ], '确认写入 ' + name + ' GPT？\n\n只写 GPT，不会自动重启；p27/p28 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
 		}
 		function startFw(sys, tag) {
@@ -116,8 +116,8 @@ return view.extend({
 					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ])
 				]),
-				card('fnos', 'fnOS（新布局）', 'p27 15GiB ext4 rootfs，p28 212.48GiB 存储；下载临时放 p28。第二步仅在当前为新 GPT 时可点。', function(el) { tagFnos = el; }, function(el) { btnFnosGpt = el; }, function(el) { btnFnosFw = el; }),
-				card('inextos', 'iNextOS（旧布局）', 'p27 3GiB 下载区，p28 224.48GiB ext4 rootfs；下载放 p27。第二步仅在当前为旧 GPT 时可点。', function(el) { tagInx = el; }, function(el) { btnInxGpt = el; }, function(el) { btnInxFw = el; }),
+				card('fnos', 'fnOS', 'p27 15GiB ext4 rootfs，p28 212.48GiB 存储；下载临时放 p28。第二步仅在当前 GPT 为 fnOS 时可点。', function(el) { tagFnos = el; }, function(el) { btnFnosGpt = el; }, function(el) { btnFnosFw = el; }),
+				card('inextos', 'iNextOS', 'p27 3GiB 下载区，p28 224.48GiB ext4 rootfs；下载放 p27。第二步仅在当前 GPT 为 iNextOS 时可点。', function(el) { tagInx = el; }, function(el) { btnInxGpt = el; }, function(el) { btnInxFw = el; }),
 				E('h3', { 'style': 'margin:18px 0 6px;' }, '执行日志'),
 				logEl
 			]);
