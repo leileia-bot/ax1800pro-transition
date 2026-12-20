@@ -92,17 +92,11 @@ mount_work_disk() {
 	if mount "$part" "$def" >/dev/null 2>&1; then echo "$def"; return 0; fi
 	fs=$(blkid -o value -s TYPE "$part" 2>/dev/null || true)
 	if [ -n "$fs" ]; then
-		echo "挂载 $part 失败，检测到已有文件系统 $fs，拒绝自动格式化；请先备份/处理该分区" >&2
-		return 1
+		echo "挂载 $part 失败（检测到已有文件系统 $fs，切换布局后可能已失效），自动格式化" >&2
+	else
+		echo "挂载 $part 失败，自动格式化为 ext4 临时工作区" >&2
 	fi
-	# 没有 blkid 或无法识别时，不碰非空数据，避免误格式化已有存储
-	if [ -z "$(command -v blkid 2>/dev/null)" ]; then
-		if [ "$(dd if="$part" bs=1024 count=64 2>/dev/null | tr -d '\000' | wc -c)" != "0" ]; then
-			echo "$part 非空且无法确认文件系统，拒绝自动格式化" >&2
-			return 1
-		fi
-	fi
-	echo "$part 无可用文件系统，格式化为 ext4 作为临时工作区" >&2
+	echo "$part 格式化为 ext4（卷标 $3）" >&2
 	command -v mkfs.ext4 >/dev/null 2>&1 || { echo "缺少 mkfs.ext4" >&2; return 1; }
 	mkfs.ext4 -F -L "$3" "$part" >&2 2>&1 || return 1
 	mount "$part" "$def" >/dev/null 2>&1 || { echo "格式化后仍无法挂载 $part" >&2; return 1; }
