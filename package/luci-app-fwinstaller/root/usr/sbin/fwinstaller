@@ -8,6 +8,7 @@
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 STATE=/tmp/fwinstaller.state
 LOG=/tmp/fwinstaller.log
+TASKS=/tmp/fwinstaller.tasks
 PIDFILE=/var/run/fwinstaller.pid
 TAGDIR=/tmp/fwinstaller-tags
 GPTDIR=/usr/share/fwinstaller/gpt
@@ -17,7 +18,64 @@ DISK_SECTORS=483328000
 kv() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -1; }
 set_state() { printf 'state=%s\nstep=%s\n' "$1" "$2" > "$STATE"; }
 say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
-fail() { say "错误: $*"; set_state failed "$*"; exit 1; }
+
+# 进度任务文件，每行 10 个 | 分隔字段：
+# id|state|percent|done_bytes|total_bytes|speed_bps|start_epoch|end_epoch|title|detail
+sanitize() { printf '%s' "$*" | tr '\r\n|' ' '; }
+
+task_add() {
+	id="$1"; title="$(sanitize "$2")"; detail="$(sanitize "$3")"
+	printf '%s|running|-1|0|0|0|%s|0|%s|%s\n' "$id" "$(date +%s)" "$title" "$detail" >> "$TASKS"
+}
+
+task_set() {
+	id="$1"; st="$2"; pct="$3"; done_b="$4"; total_b="$5"; spd="$6"; det="$(sanitize "$7")"
+	[ -f "$TASKS" ] || return 0
+	now="$(date +%s)"
+	awk -F'|' -v OFS='|' -v id="$id" -v st="$st" -v pct="$pct" -v db="$done_b" \
+		-v tb="$total_b" -v spd="$spd" -v det="$det" -v now="$now" '
+		$1 == id {
+			$2 = st; $3 = pct; $4 = db; $5 = tb; $6 = spd;
+			$8 = (st == "done" || st == "failed") ? now : 0;
+			$10 = det;
+		}
+		{ print }
+	' "$TASKS" > "$TASKS.tmp" && mv "$TASKS.tmp" "$TASKS"
+}
+
+task_finish() { task_set "$1" done 100 "$2" "$3" 0 "$4"; }
+
+mark_running_failed() {
+	[ -f "$TASKS" ] || return 0
+	msg="$(sanitize "$1")"; now="$(date +%s)"
+	awk -F'|' -v OFS='|' -v msg="$msg" -v now="$now" '
+		$2 == "running" { $2 = "failed"; $3 = -1; $6 = 0; $8 = now; $10 = msg }
+		{ print }
+	' "$TASKS" > "$TASKS.tmp" && mv "$TASKS.tmp" "$TASKS"
+}
+
+fail() {
+	local_msg="$*"
+	say "错误: $local_msg"
+	mark_running_failed "$local_msg"
+	set_state failed "$local_msg"
+	exit 1
+}
+
+tasks_cmd() {
+	[ -f "$TASKS" ] || return 0
+	now="$(date +%s)"
+	awk -F'|' -v OFS='|' -v now="$now" '
+		$2 == "running" { $8 = now }
+		{ print }
+	' "$TASKS"
+}
+
+pid_alive() {
+	[ -r "/proc/$1/stat" ] || return 1
+	pst="$(awk '{ print $3 }' "/proc/$1/stat" 2>/dev/null)"
+	[ -n "$pst" ] && [ "$pst" != "Z" ]
+}
 
 p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
@@ -84,22 +142,44 @@ status_cmd() {
 }
 
 mount_work_disk() {
-	# $1=分区名 $2=默认挂载点 $3=卷标；stdout 只输出挂载点
-	part="/dev/$1"; def="$2"
+	# $1=分区名 $2=默认挂载点 $3=卷标 $4=任务 id；stdout 只输出挂载点
+	part="/dev/$1"; def="$2"; label="$3"; tid="$4"
 	mnt=$(awk -v d="$part" '$1 == d { print $2; exit }' /proc/mounts)
-	if [ -n "$mnt" ]; then echo "$mnt"; return 0; fi
+	if [ -n "$mnt" ]; then
+		say "使用已挂载分区: $part -> $mnt" >&2
+		task_set "$tid" running -1 0 0 0 "已挂载 $part 到 $mnt"
+		echo "$mnt"; return 0
+	fi
 	mkdir -p "$def"
-	if mount "$part" "$def" >/dev/null 2>&1; then echo "$def"; return 0; fi
+	task_set "$tid" running -1 0 0 0 "尝试挂载 $part 到 $def"
+	if mount "$part" "$def" >/dev/null 2>&1; then
+		say "挂载成功: $part -> $def" >&2
+		task_set "$tid" running -1 0 0 0 "已挂载 $part 到 $def"
+		echo "$def"; return 0
+	fi
 	fs=$(blkid -o value -s TYPE "$part" 2>/dev/null || true)
 	if [ -n "$fs" ]; then
-		echo "挂载 $part 失败（检测到已有文件系统 $fs，切换布局后可能已失效），自动格式化" >&2
+		say "挂载 $part 失败（检测到已有文件系统 $fs，切换布局后可能已失效），自动格式化" >&2
+		task_set "$tid" running -1 0 0 0 "挂载失败（原文件系统 $fs 已失效），正在格式化 $part 为 ext4（卷标 $label），大分区约需 2-3 分钟…"
 	else
-		echo "挂载 $part 失败，自动格式化为 ext4 临时工作区" >&2
+		say "挂载 $part 失败，自动格式化为 ext4 临时工作区" >&2
+		task_set "$tid" running -1 0 0 0 "新分区无文件系统，正在格式化 $part 为 ext4（卷标 $label），大分区约需 2-3 分钟…"
 	fi
-	echo "$part 格式化为 ext4（卷标 $3）" >&2
-	command -v mkfs.ext4 >/dev/null 2>&1 || { echo "缺少 mkfs.ext4" >&2; return 1; }
-	mkfs.ext4 -F -L "$3" "$part" >&2 2>&1 || return 1
-	mount "$part" "$def" >/dev/null 2>&1 || { echo "格式化后仍无法挂载 $part" >&2; return 1; }
+	command -v mkfs.ext4 >/dev/null 2>&1 || { say "缺少 mkfs.ext4" >&2; return 1; }
+	if ! mkfs.ext4 -F -L "$label" "$part" >/tmp/fwinstaller-mkfs.out 2>&1; then
+		say "mkfs.ext4 失败，末尾输出：" >&2
+		tr '\r' '\n' < /tmp/fwinstaller-mkfs.out | tail -n 20 >&2
+		return 1
+	fi
+	rm -f /tmp/fwinstaller-mkfs.out
+	say "格式化完成: $part (ext4, 卷标 $label)" >&2
+	task_set "$tid" running -1 0 0 0 "格式化完成，正在挂载 $part 到 $def"
+	if ! mount "$part" "$def" >/dev/null 2>&1; then
+		say "格式化后仍无法挂载 $part" >&2
+		return 1
+	fi
+	say "挂载成功: $part -> $def" >&2
+	task_set "$tid" running -1 0 0 0 "已格式化并挂载 $part 到 $def"
 	echo "$def"
 }
 
@@ -107,6 +187,7 @@ write_gpt() {
 	target="$1"
 	exec >>"$LOG" 2>&1
 	say "===== 写入 GPT: $target ====="
+	task_add gpt_check "检查 GPT 写入条件" "检查过渡固件启动与 eMMC 容量"
 	is_transition_root || fail "当前不是从 p16+p18 过渡固件启动，拒绝写 GPT"
 	[ "$(cat /sys/class/block/mmcblk0/size 2>/dev/null)" = "$DISK_SECTORS" ] || fail "eMMC 总扇区不是 $DISK_SECTORS，拒绝写入"
 	grep -q '^/dev/mmcblk0p27 ' /proc/mounts && fail "p27 已挂载，请先卸载再写 GPT"
@@ -119,23 +200,78 @@ write_gpt() {
 		*) fail "未知目标: $target" ;;
 	esac
 	[ -f "$G/gpt.bin" ] && [ -f "$G/gpt-backup.bin" ] || fail "缺少内置 GPT 文件: $G"
+	task_finish gpt_check 0 0 "检查通过，准备写入 $target GPT"
+	task_add gpt_verify "校验内置 GPT 文件" "校验 gpt.bin 与 gpt-backup.bin 的 SHA256"
 	echo "$SHA_MAIN  $G/gpt.bin" | sha256sum -c - || fail "gpt.bin SHA256 校验失败"
 	echo "$SHA_BAK  $G/gpt-backup.bin" | sha256sum -c - || fail "gpt-backup.bin SHA256 校验失败"
+	task_finish gpt_verify 0 0 "GPT 文件 SHA256 校验通过"
 	set_state running "校验完成，写入主 GPT"
+	task_add gpt_main "写入主 GPT" "dd -> LBA 0（34 扇区）"
 	say "写主 GPT: $G/gpt.bin -> $DISK LBA 0 (34 sectors)"
 	dd if="$G/gpt.bin" of="$DISK" bs=512 count=34 conv=fsync || fail "写主 GPT 失败"
+	task_finish gpt_main 0 0 "主 GPT 已写入（34 扇区）"
 	set_state running "写入盘尾备份 GPT"
+	task_add gpt_bak "写入盘尾备份 GPT" "dd -> LBA $((DISK_SECTORS-33))"
 	say "写备份 GPT: $G/gpt-backup.bin -> $DISK LBA $((DISK_SECTORS-33))"
 	dd if="$G/gpt-backup.bin" of="$DISK" bs=512 seek=$((DISK_SECTORS-33)) conv=fsync || fail "写备份 GPT 失败"
 	sync
+	task_finish gpt_bak 0 0 "盘尾备份 GPT 已写入"
 	set_state done "GPT 已写入（$target），请手动重启回到本过渡固件后再刷目标固件"
 	say "===== GPT 写入完成，未自动重启 ====="
+}
+
+get_content_length() {
+	curl -fsSIL --connect-timeout 10 --max-time 20 "$1" 2>/dev/null \
+		| tr -d '\r' | awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }'
+}
+
+download_file() {
+	f="$1"; url="$2"; tid="$3"
+	part="$WORK/$f.part"
+	rm -f "$part" "$WORK/$f"
+	task_add "$tid" "下载 $f" "获取文件大小…"
+	total=$(get_content_length "$url")
+	case "$total" in ''|*[!0-9]*) total=0 ;; esac
+	task_set "$tid" running -1 0 "$total" 0 "连接 GitHub Release…"
+	set_state running "下载 $f"
+	say "下载 $url"
+	curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 --speed-time 120 --speed-limit 1024 \
+		-o "$part" "$url" &
+	cpid=$!
+	last_b=0; last_t=$(date +%s); spd=0; cur=0
+	while pid_alive "$cpid"; do
+		sleep 1
+		cur=0; [ -f "$part" ] && cur=$(wc -c < "$part" 2>/dev/null || echo 0)
+		now=$(date +%s); dt=$((now - last_t)); [ "$dt" -gt 0 ] || dt=1
+		delta=$((cur - last_b)); [ "$delta" -ge 0 ] || delta=0
+		inst=$((delta / dt))
+		if [ "$spd" -eq 0 ]; then spd=$inst; else spd=$(( (spd + inst * 3) / 4 )); fi
+		if [ "$total" -gt 0 ]; then
+			pct=$((cur * 100 / total)); [ "$pct" -gt 99 ] && pct=99; [ "$pct" -lt 0 ] && pct=0
+		else
+			pct=-1
+		fi
+		task_set "$tid" running "$pct" "$cur" "$total" "$spd" "正在从 GitHub 下载…"
+		last_b=$cur; last_t=$now
+	done
+	wait "$cpid"; rc=$?
+	cur=0; [ -f "$part" ] && cur=$(wc -c < "$part" 2>/dev/null || echo 0)
+	if [ "$rc" -ne 0 ]; then
+		task_set "$tid" failed -1 "$cur" "$total" 0 "下载失败（curl 退出码 $rc）"
+		fail "下载 $f 失败（curl 退出码 $rc）"
+	fi
+	mv "$part" "$WORK/$f" || { task_set "$tid" failed -1 "$cur" "$total" 0 "保存下载文件失败"; fail "保存 $f 失败"; }
+	[ "$total" -gt 0 ] || total="$cur"
+	task_finish "$tid" "$cur" "$total" "下载完成：$f"
+	say "下载完成: $f"
+	ls -lh "$WORK/$f" 2>/dev/null || true
 }
 
 run_install() {
 	sys="$1"; tag="$2"
 	exec >>"$LOG" 2>&1
 	say "===== 开始刷写 $sys (${tag:-latest}) ====="
+	task_add env_check "检查环境与 GPT 布局" "检查过渡固件启动、目标分区与布局"
 	is_transition_root || fail "当前不是从 p16+p18 过渡固件启动，拒绝覆盖目标系统"
 	layout=$(detect_layout)
 	say "当前 GPT 布局: $layout"
@@ -164,54 +300,89 @@ run_install() {
 	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
 	command -v xz >/dev/null 2>&1 || fail "缺少 xz"
 	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p27 ] && [ -b /dev/mmcblk0p28 ] || fail "找不到 p16/p27/p28"
+	task_finish env_check 0 0 "布局 $layout 校验通过"
 
+	set_state running "准备下载工作区"
 	if [ "$sys" = fnos ]; then
 		grep -q '^/dev/mmcblk0p27 ' /proc/mounts && fail "p27 已挂载，不能把 p27 当下载盘或覆盖正在使用的分区"
-		set_state running "挂载 p28 临时工作区"
-		MNT=$(mount_work_disk mmcblk0p28 /mnt/p28 fnos-work) || fail "p28 无法作为下载工作区（详见日志）"
+		task_add work "准备下载工作区" "检查 p28 分区并挂载（必要时自动格式化）"
+		MNT=$(mount_work_disk mmcblk0p28 /mnt/p28 fnos-work work) || fail "p28 无法作为下载工作区（详见日志）"
 		WORK="$MNT/fwinstaller-work"
 	else
 		grep -q '^/dev/mmcblk0p28 ' /proc/mounts && fail "p28 已挂载，不能从正在运行的 p28 覆盖自己"
-		set_state running "挂载 p27 下载分区"
-		MNT=$(mount_work_disk mmcblk0p27 /mnt/p27 p27-download) || fail "p27 无法作为下载区（详见日志）"
+		task_add work "准备下载工作区" "检查 p27 分区并挂载（必要时自动格式化）"
+		MNT=$(mount_work_disk mmcblk0p27 /mnt/p27 p27-download work) || fail "p27 无法作为下载区（详见日志）"
 		WORK="$MNT/fwinstaller-work"
 	fi
 	say "下载目录: $WORK（挂载点 $MNT）"
 	FREE=$(df -Pm "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
 	say "工作区可用空间: ${FREE:-unknown} MiB"
 	[ "${FREE:-0}" -ge 1300 ] || fail "工作区可用空间不足 1300MiB，请清理旧文件"
+	task_finish work 0 0 "已挂载 $MNT，可用 ${FREE:-unknown} MiB"
 
 	rm -rf "$WORK" || fail "清理旧工作目录失败"
 	mkdir -p "$WORK" || fail "创建 $WORK 失败"
 	cd "$WORK" || fail "进入 $WORK 失败"
 
-	for f in "$KERNEL" "$ROOTFS" "$SCRIPT" "$BACKUP" "$SUMS"; do
-		set_state running "下载 $f"
-		say "下载 $BASE/$f"
-		curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 --speed-time 120 --speed-limit 1024 \
-			-o "$WORK/$f" "$BASE/$f" || fail "下载 $f 失败"
-		ls -lh "$WORK/$f" 2>/dev/null || true
-	done
+	download_file "$KERNEL" "$BASE/$KERNEL" dl_kernel
+	download_file "$ROOTFS" "$BASE/$ROOTFS" dl_rootfs
+	download_file "$SCRIPT" "$BASE/$SCRIPT" dl_script
+	download_file "$BACKUP" "$BASE/$BACKUP" dl_backup
+	download_file "$SUMS" "$BASE/$SUMS" dl_sums
 
 	set_state running "校验 SHA256"
-	: > verify.sha
+	task_add verify "校验文件 SHA256" "校验内核、rootfs、脚本与 GPT 备份"
 	for f in "$KERNEL" "$ROOTFS" "$SCRIPT" "$BACKUP"; do
-		line=$(awk -v f="$f" '$2 == f { print; exit }' "$SUMS")
-		[ -n "$line" ] || fail "sha256sums.txt 缺少 $f"
-		echo "$line" >> verify.sha
+		expected=$(awk -v f="$f" '$2 == f { print $1; exit }' "$SUMS")
+		[ -n "$expected" ] || fail "sha256sums.txt 缺少 $f"
+		task_set verify running -1 0 0 0 "正在计算 $f 的 SHA256…"
+		actual=$(sha256sum "$WORK/$f" 2>/dev/null | awk '{ print $1 }') || fail "无法计算 $f 的 SHA256"
+		[ "$actual" = "$expected" ] || fail "$f SHA256 校验失败"
+		say "SHA256 OK: $f"
 	done
-	sha256sum -c verify.sha || fail "SHA256 校验失败"
 	RSHA=$(awk -v f="$ROOTFS" '$2 == f { print $1; exit }' "$SUMS")
 	[ -n "$RSHA" ] || fail "无法取得 rootfs SHA256"
+	task_finish verify 0 0 "4 个文件 SHA256 全部通过"
 
 	if [ "$sys" = fnos ]; then set_state running "刷写 p16 内核和 p27 系统（约数分钟，请勿断电）"; else set_state running "刷写 p16 内核和 p28 系统（约数分钟，请勿断电）"; fi
+	task_add flash "写入目标系统" "执行 install-to-emmc.sh"
 	say "开始执行 install-to-emmc.sh"
-	EXPECT_ROOTFS_SHA256="$RSHA" sh "$WORK/$SCRIPT" "$WORK/$KERNEL" "$WORK/$ROOTFS" || fail "刷写脚本执行失败"
+	EXPECT_ROOTFS_SHA256="$RSHA" sh "$WORK/$SCRIPT" "$WORK/$KERNEL" "$WORK/$ROOTFS" &
+	spid=$!
+	last_detail=""
+	while pid_alive "$spid"; do
+		sleep 1
+		marker=$(grep -E '^== |^p16=|^ROOTFS SHA256 OK|^rootfs\.xz SHA256|写入完成' "$LOG" 2>/dev/null | tail -n 1)
+		case "$marker" in
+			"== 写盘尾备份 GPT ==") nd="写入盘尾备份 GPT" ;;
+			"== 写内核到 p16 ==") nd="写入内核到 p16" ;;
+			"== 同步写入内核到 p17 ==") nd="同步写入内核到 p17" ;;
+			"== p17"*) nd="$marker" ;;
+			"== 写 rootfs 到 p27"*) nd="解压并写入 rootfs 到 p27（约数分钟，请勿断电）" ;;
+			"ROOTFS SHA256 OK") nd="rootfs SHA256 校验通过" ;;
+			p16=*) nd="分区检查通过（$marker）" ;;
+			*) nd="" ;;
+		esac
+		if [ -n "$nd" ] && [ "$nd" != "$last_detail" ]; then
+			last_detail="$nd"
+			task_set flash running -1 0 0 0 "$nd"
+			say "进度: $nd"
+		fi
+	done
+	wait "$spid"; rc=$?
+	if [ "$rc" -ne 0 ]; then
+		task_set flash failed -1 0 0 0 "install-to-emmc.sh 失败（退出码 $rc）"
+		fail "刷写脚本执行失败"
+	fi
+	task_finish flash 0 0 "刷写完成，未自动重启"
 	sync
 	if [ "$sys" = fnos ]; then
+		task_add cleanup "清理临时工作区" "删除下载缓存并卸载 $MNT"
+		set_state running "清理临时工作区"
 		rm -rf "$WORK" 2>/dev/null || true
 		sync
 		umount "$MNT" 2>/dev/null || true
+		task_finish cleanup 0 0 "已清理下载缓存并卸载 $MNT"
 	fi
 	set_state done "刷写完成（$sys），请手动重启进入新系统"
 	say "===== 全部完成，未自动重启 ====="
@@ -220,7 +391,7 @@ run_install() {
 start_job() {
 	kind="$1"; target="$2"; tag="$3"
 	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then echo "已有任务在运行"; exit 1; fi
-	rm -f "$PIDFILE" "$STATE" "$LOG"
+	rm -f "$PIDFILE" "$STATE" "$LOG" "$TASKS" /tmp/fwinstaller-mkfs.out
 	mkdir -p "$TAGDIR"
 	printf 'state=starting\nstep=启动后台任务\n' > "$STATE"
 	if ! start-stop-daemon -S -b -m -p "$PIDFILE" -x /usr/sbin/fwinstaller -- "$kind" "$target" "$tag"; then echo "错误: 启动后台任务失败"; exit 1; fi
@@ -229,6 +400,7 @@ start_job() {
 
 case "$1" in
 	status) status_cmd ;;
+	tasks) tasks_cmd ;;
 	log) tail -n 120 "$LOG" 2>/dev/null || true ;;
 	gpt)
 		case "$2" in fnos|inextos) start_job _gpt "$2" ;; *) echo "用法: fwinstaller gpt <fnos|inextos>"; exit 2 ;; esac ;;
@@ -246,5 +418,5 @@ case "$1" in
 		start_job _run "$2" "$3" ;;
 	_gpt) write_gpt "$2" ;;
 	_run) run_install "$2" "$3" ;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|log|gpt <fnos|inextos>|start <inextos|fnos> [tag]}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt <fnos|inextos>|start <inextos|fnos> [tag]}"; exit 1 ;;
 esac
