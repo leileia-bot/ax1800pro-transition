@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/update-plugins.py
-          echo "构建使用插件版本：DaeStudio=${PLUGIN_DAESTUDIO_VERSION} dae=${PLUGIN_DAE_VERSION} Vantage=${PLUGIN_VANTAGE_VERSION}"
+          grep '^PLUGIN_' "$GITHUB_ENV"
 
       - name: Resolve latest OpenWrt source
         id: resolve
