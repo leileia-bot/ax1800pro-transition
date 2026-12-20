@@ -1,6 +1,6 @@
 AX1800 Pro eMMC GPT 大分区（总 483,328,000 sectors × 512B = 230.46GiB）
-- p1..p26：保持不变（含 p15 ART、p16 内核槽、p18 OpenWrt 维护系统 rootfs 2GiB）
+- p1..p26：保持不变（含 p15 ART、p16 内核槽、p18 ax1800pro-transition 过渡固件 2GiB）
 - p27 download/UserData：6273024..12564479，3GiB（6,291,456 sectors），用于下载 Release 文件的暂存分区
 - p28 rootfs：12566528..483327966，约 224.48GiB（470,761,439 sectors），安装/运行 iNextOS rootfs（内核 cmdline root=/dev/mmcblk0p28）
-- U-Boot Web 刷写主 GPT：repartition/gpt.bin（17,408B，34 sectors）
-- 普通 OpenWrt 维护系统中写盘尾备份 GPT：gpt-backup.bin（16,896B，seek=disk_sectors-33）
+- 主 GPT：gpt.bin（17,408B，34 sectors），由过渡固件「1. 刷入 GPT」写入
+- 盘尾备份 GPT：gpt-backup.bin（16,896B，seek=disk_sectors-33），由过渡固件安装器写入

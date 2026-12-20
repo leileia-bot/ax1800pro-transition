@@ -3,8 +3,8 @@
 # 两阶段流程：
 #   1) gpt <fnos|inextos>  写入目标 GPT，手动重启后仍从 p16+p18 过渡固件启动
 #   2) start <fnos|inextos> 校验当前 GPT 与目标一致，再下载 Release 并刷入目标内核/rootfs
-# 新 GPT（fnos）：p27=15GiB rootfs + p28=212.48GiB 存储，下载临时放 p28
-# 旧 GPT（inextos）：p27=3GiB 下载区 + p28=224.48GiB rootfs，下载放 p27
+# 新 GPT（fnos）：p27=15GiB rootfs + p28=212.48GiB 存储，下载临时使用 p28，完成后清理并卸载
+# 旧 GPT（inextos）：p27=3GiB 下载区 + p28=224.48GiB rootfs，下载临时使用 p27，完成后清理并卸载
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 STATE=/tmp/fwinstaller.state
 LOG=/tmp/fwinstaller.log
@@ -376,14 +376,12 @@ run_install() {
 	fi
 	task_finish flash 0 0 "刷写完成，未自动重启"
 	sync
-	if [ "$sys" = fnos ]; then
-		task_add cleanup "清理临时工作区" "删除下载缓存并卸载 $MNT"
-		set_state running "清理临时工作区"
-		rm -rf "$WORK" 2>/dev/null || true
-		sync
-		umount "$MNT" 2>/dev/null || true
-		task_finish cleanup 0 0 "已清理下载缓存并卸载 $MNT"
-	fi
+	task_add cleanup "清理临时工作区" "删除下载缓存并卸载 $MNT"
+	set_state running "清理临时工作区"
+	rm -rf "$WORK" 2>/dev/null || true
+	sync
+	umount "$MNT" 2>/dev/null || true
+	task_finish cleanup 0 0 "已清理下载缓存并卸载 $MNT"
 	set_state done "刷写完成（$sys），请手动重启进入新系统"
 	say "===== 全部完成，未自动重启 ====="
 }
