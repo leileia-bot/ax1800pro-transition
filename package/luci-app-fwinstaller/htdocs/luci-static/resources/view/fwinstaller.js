@@ -85,7 +85,7 @@ return view.extend({
 			runCmd([ 'start', sys, (tag && tag !== 'latest') ? tag : '' ], '确认刷入 ' + name + ' ' + ver + '？\n\n将下载 Release 并覆盖 ' + target + '，不会修改 p18 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。');
 		}
 		function mkBtn(label, handler) {
-			return E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'style': 'padding:6px 14px;margin-right:8px;', 'onclick': handler }, label);
+			return E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'style': 'padding:6px 14px;margin-right:8px;', 'click': handler }, label);
 		}
 		function card(sys, title, desc, tagSetter, gptBtnSetter, fwBtnSetter) {
 			var tagEl = E('span', { 'style': 'font-family:monospace;color:#334155;' }, '…');
@@ -108,7 +108,7 @@ return view.extend({
 			kernelEl = E('span', { 'style': 'font-family:monospace;color:#334155;' }, '');
 			logEl = E('pre', { 'style': 'margin:12px 0 0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:8px;max-height:360px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.45;' }, res[1] || '(暂无日志)');
 
-			return E('div', { 'class': 'cbi-map' }, [
+			var root = E('div', { 'class': 'cbi-map' }, [
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
 				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;' }, '本固件位于 p16 内核 + p18 rootfs。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页点「2. 刷入系统固件」。想刷 fnOS 就选 fnOS GPT + fnOS 固件；想刷 iNextOS 就选 iNextOS GPT + iNextOS 固件。刷 GPT 不改 p16/p18；刷系统固件会覆盖 p16 及目标系统分区。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
@@ -121,6 +121,9 @@ return view.extend({
 				E('h3', { 'style': 'margin:18px 0 6px;' }, '执行日志'),
 				logEl
 			]);
+			applyStatus(res[0]);
+			poll.add(refresh, 5);
+			return root;
 		});
 	},
 	handleSaveApply: null,
