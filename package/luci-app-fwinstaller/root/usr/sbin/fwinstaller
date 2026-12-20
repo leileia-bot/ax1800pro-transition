@@ -137,7 +137,7 @@ status_cmd() {
 		echo "fnos_gpt_ready=1"; echo "inextos_gpt_ready=1"
 		echo "fnos_supported=0"; echo "inextos_supported=0"
 	fi
-	echo "inextos_tag=$(latest_tag leileia-bot/inextos-ax1800pro)"
+	echo "inextos_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
 	echo "fnos_tag=$(latest_tag leileia-bot/ax1800pro-fnos)"
 }
 
@@ -279,7 +279,7 @@ run_install() {
 	case "$sys" in
 		inextos)
 			[ "$layout" = legacy ] || fail "当前 GPT 不是 iNextOS 布局（p27=3GiB 下载区，p28=224.48GiB rootfs）；请先刷入 iNextOS GPT 并重启"
-			REPO=leileia-bot/inextos-ax1800pro
+			REPO=leileia-bot/ax1800pro-iNextOS
 			KERNEL=inextos-kernel.itb
 			ROOTFS=inextos-rootfs-ax1800pro.ext4.xz
 			;;
