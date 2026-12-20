@@ -1,7 +1,0 @@
-#!/bin/sh
-# If a wiphy appears after first-boot defaults ran, apply them once and clear marker.
-[ "$ACTION" = "add" ] || exit 0
-[ -f /etc/.ax1800-wifi-defaults-pending ] || exit 0
-/usr/sbin/ax1800-wifi-defaults
-[ -f /etc/.ax1800-wifi-defaults-pending ] || /sbin/wifi reload >/dev/null 2>&1
-exit 0
