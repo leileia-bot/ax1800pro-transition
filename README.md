@@ -1,46 +1,51 @@
 # ax1800pro-transition
 
-京东云亚瑟 AX1800 Pro（RE-SS-01 / IPQ6000）通用**过渡/维护固件**。
+京东云亚瑟 AX1800 Pro（RE-SS-01，IPQ6000）通用过渡/维护固件，运行在 p16 内核 + p18 rootfs，用于切换和刷写 p27/p28 上的 fnOS 或 iNextOS。修改 p27/p28 的 GPT 不影响 p16/p18。
 
-- 内核：每次构建拉取 OpenWrt `openwrt-25.12` 分支最新提交并动态解析 6.12 内核版本（保留 BTF/eBPF，不裁剪内核/kmod）
-- 运行位置：p16 内核 + p18 rootfs；修改 p27/p28 的 GPT 不会影响 p16/p18
-- 主题：`luci-theme-vantage`（每次构建自动同步上游最新 Release，当前离线包为 v1.4.1）
-- 无线：ath11k + `wpad-openssl`，默认 WiFi 开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20）
-- DaeStudio：`daed-next` 面板 + `dae` 数据面 + geoip/geosite（每次构建自动同步上游最新 Release，当前为 v2.1.1 / v2.1.3）；内核开启 BTF/eBPF 供 dae CO-RE 使用
-- **不安装 OpenClash**
-- 刷机工具链全部集成在固件内：`luci-app-fwinstaller`（含内置 fnOS / iNextOS 两份主 GPT 与盘尾备份 GPT）、`curl`、`ca-bundle`、`xz`、`xz-utils`、`e2fsprogs`（`mkfs.ext4`）、`blkid`、`kmod-fs-ext4`；目标系统的安装脚本、内核、rootfs 在固件内下载并按 Release `sha256sums.txt` 校验
+## 功能
 
-## 使用流程
+- 基于 OpenWrt `openwrt-25.12` 最新 6.12 内核和亚瑟 DTS，保留 BTF/eBPF，全量 kmod 不裁剪。
+- WiFi：ath11k + `wpad-openssl`，默认开启 5G（CN ch36 HE80）和 2.4G（CN ch1 HE20）。
+- LuCI 主题：`luci-theme-vantage`。
+- 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite；不安装 OpenClash。
+- 内置 **服务 → 固件安装器**：包含 fnOS / iNextOS 两份主 GPT 与盘尾备份 GPT，以及 `curl`、`xz`、`e2fsprogs`、`kmod-fs-ext4` 等刷写工具链；目标系统的内核、rootfs 和脚本由安装器自动下载并按 `sha256sums.txt` 校验。
 
-固件内置 LuCI「服务 → 固件安装器」（「重启」同样位于「服务 → 重启」），支持两阶段刷机：
+## 刷入本过渡固件
 
-1. 选择目标并点击 **「1. 刷入 GPT」**（两者分区布局不同，GPT 文件已内置在固件）
-   - 想刷 fnOS：写 fnOS 新 GPT（p27=15GiB rootfs、p28=212.48GiB 存储）
-   - 想刷 iNextOS：写 iNextOS 旧 GPT（p27=3GiB 下载区、p28=224.48GiB rootfs）
-2. 手动重启，设备仍从 p16+p18 进入本过渡固件
-3. 回到「固件安装器」，点击对应目标的 **「2. 刷入系统固件」**
-   - 自动下载该目标 GitHub Release 最新版，校验 SHA256 后刷入 p16 内核和目标 rootfs
-   - 页面把挂载/格式化、逐文件下载、SHA256 校验、写入内核与 rootfs 显示为逐条进度卡片：下载实时显示百分比、已下载/总大小、速度和耗时；完成后保留记录并显示下一条，原始日志折叠在页面底部
-   - 完成后按提示手动重启进入新系统
+- 首次刷入或从其他系统切回：U-Boot Web 刷 `transition-ax1800pro-factory.bin`。
+- 已有过渡固件升级：刷 `transition-ax1800pro-sysupgrade.bin`。
+- 管理地址：`http://192.168.1.1`，默认用户 `root`，空密码。
 
-也可通过 SSH 执行：
+## 刷入目标系统
+
+开机后进入 **服务 → 固件安装器**，按两阶段流程操作。切换布局前备份 p15 ART 和 eMMC 重要数据；写入 GPT 会改变 p27/p28 边界并丢失原有数据。
+
+| 目标 | p27 | p28 |
+| --- | --- | --- |
+| fnOS | 15GiB rootfs | 约 212.48GiB 存储 |
+| iNextOS | 3GiB 下载暂存区 | 约 224.48GiB rootfs |
+
+1. 选择目标后点击 **「1. 刷入 GPT」**，写入对应主 GPT 和盘尾备份 GPT。
+2. 手动重启（**服务 → 重启**），设备仍从 p16+p18 进入本过渡固件。
+3. 回到 **服务 → 固件安装器**，点击对应目标的 **「2. 刷入系统固件」**。安装器自动下载目标仓库最新 Release，校验 SHA256 后刷入 p16 内核和目标 rootfs：
+   - fnOS 下载工作区临时使用 p28，完成后自动清理并卸载；写入 p27 rootfs。
+   - iNextOS 下载工作区临时使用 p27；写入 p28 rootfs。
+4. 完成后按页面提示手动重启进入目标系统。刷写期间不要断电，安装器不会自动重启。
+
+页面会显示下载、校验、挂载/格式化和写盘的分步进度与实时速度；原始日志在页面底部折叠显示。
+
+SSH 等价操作：
 
 ```sh
 /usr/sbin/fwinstaller status
 /usr/sbin/fwinstaller gpt fnos         # 或 inextos
-# 手动 reboot 回到本固件
+# 手动 reboot 回到过渡固件
 /usr/sbin/fwinstaller start fnos       # 或 inextos
 # 手动 reboot 进入目标系统
 ```
 
-管理地址：`http://192.168.1.1`，默认用户 `root`，空密码。
+## 构建
 
-## 刷入本过渡固件
-
-U-Boot Web 刷入 `transition-ax1800pro-factory.bin`；已有过渡固件升级使用 `transition-ax1800pro-sysupgrade.bin`。详见发布说明。
-
-## 自动构建与清理
-
-- **每月 1 日北京时间 08:00**（UTC `0 0 1 * *`）自动重编；也可在 Actions 中手动触发 `build-transition`。
-- 每次构建都会重新解析 OpenWrt `openwrt-25.12` 最新提交与对应内核版本，并执行 `scripts/update-plugins.py` 从上游最新 Release 更新 `daed-next`、`dae` 与 `luci-theme-vantage`；版本会写入 `build-versions.txt` 和 Release 说明。
-- 构建发布后由 `cleanup` job 执行 `scripts/cleanup-github.sh`：Release、Git tag、GitHub Actions 运行记录**只保留最新一条**，其余旧记录自动删除。
+- 每月 1 日北京时间 08:00 自动构建，也可在 Actions 手动触发 `build-transition`；推送非文档改动也会触发。
+- 每次构建解析最新 OpenWrt `openwrt-25.12` 和 6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本写入 `build-versions.txt` 和 Release 说明。
+- 发布 `factory`、`sysupgrade`、`initramfs` 固件及两套 GPT；构建后清理旧 Release、tag 和 Actions 记录，只保留最新一条。
