@@ -188,7 +188,7 @@ run_install() {
 	for f in "$KERNEL" "$ROOTFS" "$SCRIPT" "$BACKUP" "$SUMS"; do
 		set_state running "下载 $f"
 		say "下载 $BASE/$f"
-		curl -fL --retry 3 --retry-delay 3 --connect-timeout 20 --speed-time 120 --speed-limit 1024 \
+		curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 --speed-time 120 --speed-limit 1024 \
 			-o "$WORK/$f" "$BASE/$f" || fail "下载 $f 失败"
 		ls -lh "$WORK/$f" 2>/dev/null || true
 	done
