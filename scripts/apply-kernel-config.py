@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""为 AX1800 Pro 过渡固件写入 6.12.120 内核配置（BTF/eBPF + 存储 + 网络）。"""
+"""为 AX1800 Pro 过渡固件写入 6.12.x 内核配置（BTF/eBPF + 存储 + 网络）。"""
 import pathlib
 import sys
 
@@ -90,7 +90,7 @@ def main() -> int:
                 continue
             out.append(line)
         out.append("")
-        out.append("# ==== AX1800 Pro Transition 6.12.120 BTF/eBPF requirements ====")
+        out.append("# ==== AX1800 Pro Transition 6.12.x BTF/eBPF requirements ====")
         for k, v in OPTS.items():
             out.append(f"# {k} is not set" if v == "n" else f"{k}={v}")
         cfg.write_text("\n".join(out) + "\n")

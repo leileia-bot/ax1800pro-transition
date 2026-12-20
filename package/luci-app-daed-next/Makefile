@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # DaeStudio (daed-next) —— dae 的可视化控制面板，源码编译
-# 上游：https://github.com/skylink9119/DaeStudio（v2.0.9，纯标准库，无第三方 Go 依赖）
+# 上游：https://github.com/skylink9119/DaeStudio（构建时由 scripts/update-plugins.py 更新到最新 Release，纯标准库，无第三方 Go 依赖）
 
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=daed-next
-PKG_VERSION:=2.0.9
+PKG_VERSION:=2.1.1
 PKG_RELEASE:=1
 
 PKG_SOURCE:=DaeStudio-$(PKG_VERSION).tar.gz
-PKG_SOURCE_URL:=https://codeload.github.com/skylink9119/DaeStudio/tar.gz/refs/tags/v$(PKG_VERSION)?
-PKG_HASH:=0223e83d60f65396801869819f28fea7aeccba24e2d5ed119a429f8363a7e904
+PKG_SOURCE_URL:=https://codeload.github.com/skylink9119/DaeStudio/tar.gz/refs/tags/v2.1.1?
+PKG_HASH:=cf155cda247dbfae2973bec8deec495806179d8597babb537314819ce15de577
 PKG_BUILD_DIR:=$(BUILD_DIR)/DaeStudio-$(PKG_VERSION)
 
 PKG_LICENSE:=GPL-3.0-only
@@ -32,7 +32,7 @@ GO_PKG_LDFLAGS_X:= \
 include $(INCLUDE_DIR)/package.mk
 include $(TOPDIR)/feeds/packages/lang/golang/golang-package.mk
 
-# 上游 go.mod 带 toolchain go1.27.4，OpenWrt 的 golang 未必有这一版；
+# 上游 go.mod 带 toolchain go1.27.x，OpenWrt 的 golang 未必有这一版；
 # 代码只用到 go1.24 的语言特性（crypto/pbkdf2 等），去掉 toolchain 行让本地工具链直编。
 define Build/Prepare
 	$(call Build/Prepare/Default)
