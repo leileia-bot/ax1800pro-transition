@@ -109,6 +109,25 @@ jobs:
           test -x files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
           test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/fnos/gpt.bin
           test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin
+          # 把 LuCI 内置「重启」从「系统」菜单挪到「服务」菜单（固件安装器已在本地包中直接放到 services）
+          MENU_SYS=feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json
+          [ -f "$MENU_SYS" ] || { echo "ERROR: 找不到 LuCI 系统菜单定义: $MENU_SYS"; exit 1; }
+          python3 - "$MENU_SYS" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p, encoding='utf-8').read()
+          old = '"admin/system/reboot"'
+          new = '"admin/services/reboot"'
+          if s.count(old) != 1:
+              raise SystemExit(f'ERROR: {p} 中 admin/system/reboot 出现 {s.count(old)} 次，预期 1 次')
+          s2 = s.replace(old, new)
+          if s2.count(new) != 1 or old in s2:
+              raise SystemExit(f'ERROR: {p} 改写重启菜单失败')
+          open(p, 'w', encoding='utf-8').write(s2)
+          print(f'moved LuCI reboot menu: {old} -> {new}')
+          PY
+          grep -q '"admin/services/fwinstaller"' package/luci-app-fwinstaller/root/usr/share/luci/menu.d/luci-app-fwinstaller.json || { echo "ERROR: 固件安装器菜单未放到 services"; exit 1; }
+          ! grep -q '"admin/system/fwinstaller"' package/luci-app-fwinstaller/root/usr/share/luci/menu.d/luci-app-fwinstaller.json || { echo "ERROR: 固件安装器菜单仍在 system"; exit 1; }
 
       - name: Add BTF/eBPF kernel config
         run: |
@@ -283,6 +302,17 @@ jobs:
           if grep -qiE '^luci-app-openclash |^clash-meta-core ' "$MANIFEST"; then echo "ERROR: manifest 出现 OpenClash"; exit 1; fi
           echo "OK: manifest 检查通过，无 OpenClash"
 
+          # 菜单归位终检：固件安装器与重启都必须位于「服务」菜单
+          MENU_MOD=$(find build_dir -path '*/usr/share/luci/menu.d/luci-mod-system.json' | head -1)
+          MENU_FW=$(find build_dir -path '*/usr/share/luci/menu.d/luci-app-fwinstaller.json' | head -1)
+          [ -n "$MENU_MOD" ] && [ -f "$MENU_MOD" ] || { echo "ERROR: 找不到打包后的 luci-mod-system 菜单"; exit 1; }
+          [ -n "$MENU_FW" ] && [ -f "$MENU_FW" ] || { echo "ERROR: 找不到打包后的 luci-app-fwinstaller 菜单"; exit 1; }
+          grep -q '"admin/services/reboot"' "$MENU_MOD" || { echo "ERROR: 重启菜单未落到 services"; exit 1; }
+          ! grep -q '"admin/system/reboot"' "$MENU_MOD" || { echo "ERROR: 系统菜单仍有重启入口"; exit 1; }
+          grep -q '"admin/services/fwinstaller"' "$MENU_FW" || { echo "ERROR: 固件安装器菜单未落到 services"; exit 1; }
+          ! grep -q '"admin/system/fwinstaller"' "$MENU_FW" || { echo "ERROR: 系统菜单仍有固件安装器入口"; exit 1; }
+          echo "OK: 重启与固件安装器已移至服务菜单"
+
           # FIT 内核实际大小不能超过 p16 12MiB
           FIT=$(find build_dir -path '*linux-qualcommax_ipq60xx/linux-6.12.120*' -name 'Image-uImage.itb' 2>/dev/null | head -1)
           if [ -n "$FIT" ] && [ -f "$FIT" ]; then
@@ -343,7 +373,7 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
           - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}，FIT 12MiB 槽，保留 BTF/eBPF/KPROBES，供 DaeStudio dae CO-RE 使用）
-          - 定位：p16 内核 + p18 rootfs 过渡固件；内置「系统 → 固件安装器」，支持两阶段刷写：
+          - 定位：p16 内核 + p18 rootfs 过渡固件；内置「服务 → 固件安装器」，支持两阶段刷写：
             1) 先刷入目标 GPT（fnOS 新布局或 iNextOS 旧布局），手动重启后仍进入本固件；
             2) 重启后到固件安装器点击「刷入系统固件」，下载并刷入对应目标的 p16 内核与 rootfs；不改 p18，不自动重启。
           - 想刷 fnOS：选 fnOS GPT（p27=15GiB rootfs，p28=212.48GiB 存储）+ fnOS 固件；想刷 iNextOS：选 iNextOS GPT（p27=3GiB 下载区，p28=224.48GiB rootfs）+ iNextOS 固件。

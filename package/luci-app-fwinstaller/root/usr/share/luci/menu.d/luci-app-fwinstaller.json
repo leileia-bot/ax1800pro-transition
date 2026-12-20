@@ -1,5 +1,5 @@
 {
-	"admin/system/fwinstaller": {
+	"admin/services/fwinstaller": {
 		"title": "固件安装器",
 		"order": 60,
 		"action": {
