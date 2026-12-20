@@ -1,0 +1,356 @@
+name: build-transition
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'README.md'
+      - '*.md'
+      - 'docs/**'
+
+permissions:
+  contents: write
+
+env:
+  OPENWRT_BRANCH: openwrt-25.12
+  # 固定到 kernel-6.12.120 的 OpenWrt 提交
+  OPENWRT_COMMIT: 97babd92c683ee736541fddbbfd21813d8538dae
+  KERNEL_VERSION: 6.12.120
+  DEVICE: jdcloud_re-ss-01
+  TARGET: qualcommax/ipq60xx
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare host
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential bzip2 ca-certificates ccache clang cmake cpio \
+            curl device-tree-compiler dosfstools file flex g++-multilib gawk gcc-multilib \
+            genisoimage gettext git jq libelf-dev libncurses-dev libssl-dev lld llvm \
+            ninja-build patch perl pkgconf python3 python3-dev python3-pyelftools \
+            rsync swig unzip zip wget xz-utils zlib1g-dev zstd dwarves \
+            u-boot-tools e2fsprogs e2tools kmod openssl
+          sudo timedatectl set-timezone Asia/Shanghai
+          echo "RELEASE_TAG=transition-ax1800pro-$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)" >> "$GITHUB_ENV"
+          nproc
+
+      - name: Clone pinned OpenWrt 25.12 (6.12.120)
+        run: |
+          set -euo pipefail
+          echo "OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}"
+          curl -fL "https://github.com/openwrt/openwrt/archive/${OPENWRT_COMMIT}.tar.gz" -o /tmp/openwrt.tar.gz
+          mkdir -p wrt
+          tar -xzf /tmp/openwrt.tar.gz --strip-components=1 -C wrt
+          cd wrt
+          test -f target/linux/generic/kernel-6.12
+          K=$(awk '$1 == "LINUX_VERSION-6.12" && $2 == "=" {print "6.12" $3}' target/linux/generic/kernel-6.12 | head -1)
+          echo "Resolved kernel: $K"
+          [ "$K" = "$KERNEL_VERSION" ] || { echo "ERROR: 需要内核 $KERNEL_VERSION，实际为 $K"; exit 1; }
+          echo "$OPENWRT_COMMIT" > ../openwrt-commit.txt
+
+      - name: Apply board patches
+        run: |
+          set -euo pipefail
+          cd wrt
+          for p in ../patches/25.12/*.patch; do
+            echo "== apply $p"
+            if patch -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
+              echo "   already applied, skip"
+              continue
+            fi
+            patch -p1 --forward --batch < "$p"
+          done
+          test -f target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
+          grep -q 'define Device/jdcloud_re-ss-01' target/linux/qualcommax/image/ipq60xx.mk
+          grep -q 'IMAGE/factory.bin := append-kernel' target/linux/qualcommax/image/ipq60xx.mk
+          DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
+          grep -A4 '^&dp2 {' "$DTS" | grep -q 'label = "lan1";'
+          grep -A4 '^&dp3 {' "$DTS" | grep -q 'label = "lan2";'
+          grep -A4 '^&dp4 {' "$DTS" | grep -q 'label = "lan3";'
+          grep -A4 '^&dp5 {' "$DTS" | grep -q 'label = "wan";'
+          grep -A4 '^&wifi {' "$DTS" | grep -q 'status = "okay";'
+          echo "DTS port mapping and WiFi OK"
+
+      - name: Feeds update and install
+        run: |
+          set -euo pipefail
+          cd wrt
+          # 用 GitHub 镜像拉取 feeds，避免 git.openwrt.org 波动；分支仍为 openwrt-25.12
+          sed -i -E 's#https://git\.openwrt\.org/(feed|project)/#https://github.com/openwrt/#' feeds.conf.default
+          ./scripts/feeds update packages luci
+          ./scripts/feeds install -a -p packages
+          ./scripts/feeds install -a -p luci
+
+      - name: Copy local packages and files
+        run: |
+          set -euo pipefail
+          cd wrt
+          # 本地包优先：先摘掉 feed 同名包，避免 duplicate package
+          for d in ../package/*/; do
+            n="$(basename "$d")"
+            rm -rf "./package/feeds/luci/$n" "./package/feeds/packages/$n" "./package/feeds/routing/$n"
+          done
+          find ../package -mindepth 1 -maxdepth 1 -exec cp -r {} ./package/ \;
+          mkdir -p files
+          cp -a ../files/. files/
+          chmod 755 files/etc/uci-defaults/99-enable-wifi files/usr/sbin/ax1800-wifi-defaults files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
+          test -x files/etc/uci-defaults/99-enable-wifi
+          test -x files/usr/sbin/ax1800-wifi-defaults
+          test -x files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
+          test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/fnos/gpt.bin
+          test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin
+
+      - name: Add BTF/eBPF kernel config
+        run: |
+          set -euo pipefail
+          cd wrt
+          python3 ../scripts/apply-kernel-config.py .
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/generic/config-6.12
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/qualcommax/config-6.12
+          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set' target/linux/generic/config-6.12
+          grep -q '^CONFIG_XDP_SOCKETS=y' target/linux/generic/config-6.12
+          grep -q '^CONFIG_BPF_SYSCALL=y' target/linux/generic/config-6.12
+
+      - name: Configure transition firmware
+        run: |
+          set -euo pipefail
+          cd wrt
+          cat > .config <<'CFG'
+          CONFIG_TARGET_qualcommax=y
+          CONFIG_TARGET_qualcommax_ipq60xx=y
+          CONFIG_TARGET_qualcommax_ipq60xx_DEVICE_jdcloud_re-ss-01=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
+          CONFIG_TARGET_ROOTFS_EXT4FS=n
+
+          CONFIG_PACKAGE_luci=y
+          CONFIG_PACKAGE_luci-ssl=y
+          CONFIG_PACKAGE_luci-theme-bootstrap=y
+          CONFIG_PACKAGE_luci-theme-vantage=y
+          CONFIG_PACKAGE_luci-app-firewall=y
+          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+          CONFIG_LUCI_LANG_zh_Hans=y
+          CONFIG_PACKAGE_luci-app-fwinstaller=y
+          CONFIG_PACKAGE_luci-app-daed-next=y
+          CONFIG_PACKAGE_daed-next=y
+          CONFIG_PACKAGE_daestudio-runtime=y
+          CONFIG_PACKAGE_curl=y
+          CONFIG_PACKAGE_ca-bundle=y
+          CONFIG_PACKAGE_xz=y
+          CONFIG_PACKAGE_xz-utils=y
+          CONFIG_PACKAGE_e2fsprogs=y
+          CONFIG_PACKAGE_blkid=y
+          CONFIG_PACKAGE_block-mount=y
+
+          # 必须显式关掉默认的 wpad-basic-mbedtls，否则 wpad-openssl 只会是 =m
+          # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
+          CONFIG_PACKAGE_wpad-openssl=y
+          CONFIG_PACKAGE_iw=y
+          CONFIG_PACKAGE_wireless-regdb=y
+          CONFIG_PACKAGE_ath11k-firmware-ipq6018=y
+          CONFIG_PACKAGE_ipq-wifi-jdcloud_re-ss-01=y
+          CONFIG_PACKAGE_kmod-ath11k-ahb=y
+          CONFIG_PACKAGE_kmod-mac80211=y
+          CONFIG_PACKAGE_kmod-cfg80211=y
+
+          CONFIG_PACKAGE_dnsmasq-full=y
+          CONFIG_PACKAGE_dnsmasq=n
+          CONFIG_PACKAGE_kmod-tun=y
+          CONFIG_PACKAGE_kmod-veth=y
+          CONFIG_PACKAGE_kmod-sched-core=y
+          CONFIG_PACKAGE_kmod-sched-bpf=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_kmod-netlink-diag=y
+          CONFIG_PACKAGE_kmod-xdp-sockets-diag=y
+          CONFIG_PACKAGE_kmod-usb3=y
+          CONFIG_PACKAGE_kmod-usb-storage=y
+          CONFIG_PACKAGE_kmod-usb-storage-uas=y
+          CONFIG_PACKAGE_kmod-fs-ext4=y
+          CONFIG_PACKAGE_kmod-fs-vfat=y
+          CONFIG_PACKAGE_kmod-fs-exfat=y
+          CONFIG_PACKAGE_kmod-fs-ntfs3=y
+          CONFIG_PACKAGE_kmod-fs-f2fs=y
+          CONFIG_PACKAGE_f2fs-tools=y
+          CONFIG_PACKAGE_kmod-loop=y
+          CONFIG_PACKAGE_ip-full=y
+          CONFIG_PACKAGE_ip-tiny=n
+
+          # 明确不安装 OpenClash
+          CONFIG_PACKAGE_luci-app-openclash=n
+          CONFIG_PACKAGE_clash-meta-core=n
+
+          # kernel wrapper：BTF / eBPF / namespaces（DaeStudio 的 dae 数据面依赖）
+          CONFIG_KERNEL_DEBUG_INFO=y
+          # CONFIG_KERNEL_DEBUG_INFO_REDUCED is not set
+          CONFIG_KERNEL_DEBUG_INFO_BTF=y
+          CONFIG_KERNEL_BPF_EVENTS=y
+          CONFIG_KERNEL_KPROBES=y
+          CONFIG_KERNEL_KPROBE_EVENTS=y
+          CONFIG_KERNEL_FTRACE=y
+          CONFIG_KERNEL_PERF_EVENTS=y
+          CONFIG_KERNEL_XDP_SOCKETS=y
+          CONFIG_KERNEL_CGROUPS=y
+          CONFIG_KERNEL_NAMESPACES=y
+          CONFIG_KERNEL_NET_NS=y
+          CONFIG_KERNEL_UTS_NS=y
+          CONFIG_KERNEL_IPC_NS=y
+          CONFIG_KERNEL_USER_NS=y
+          CONFIG_KERNEL_PID_NS=y
+          CONFIG_KERNEL_SECCOMP=y
+          CONFIG_KERNEL_SECCOMP_FILTER=y
+          CONFIG_KERNEL_DEVTMPFS=y
+          CONFIG_KERNEL_DEVTMPFS_MOUNT=y
+          CONFIG_CCACHE=y
+          CFG
+          make defconfig -j"$(nproc)"
+          # 确保 OpenClash 未被默认依赖拉回
+          for p in luci-app-openclash clash-meta-core; do
+            sed -i "s/^CONFIG_PACKAGE_$p=[ym]$/# CONFIG_PACKAGE_$p is not set/" .config
+          done
+          for p in luci luci-theme-vantage luci-app-fwinstaller daed-next luci-app-daed-next daestudio-runtime \
+                   wpad-openssl kmod-ath11k-ahb ath11k-firmware-ipq6018 ipq-wifi-jdcloud_re-ss-01 \
+                   kmod-tun kmod-veth kmod-sched-bpf kmod-nft-tproxy xz curl e2fsprogs blkid kmod-fs-ext4; do
+            grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "ERROR: 必需包未选中: $p"; exit 1; }
+          done
+          if grep -qE '^CONFIG_PACKAGE_(luci-app-openclash|clash-meta-core|wpad-basic-mbedtls)=y' .config; then
+            echo "ERROR: 不应选中的包被选中（OpenClash 或默认 wpad）"; exit 1
+          fi
+          for o in CONFIG_KERNEL_DEBUG_INFO_BTF=y CONFIG_KERNEL_DEBUG_INFO=y CONFIG_KERNEL_XDP_SOCKETS=y                    CONFIG_KERNEL_BPF_EVENTS=y CONFIG_KERNEL_KPROBES=y CONFIG_KERNEL_PERF_EVENTS=y; do
+            grep -q "^$o" .config || { echo "ERROR: 内核 wrapper 未选中: $o"; exit 1; }
+          done
+          echo "配置检查通过"
+
+      - name: Download sources
+        run: |
+          set -euo pipefail
+          cd wrt
+          make download -j"$(nproc)" || make download -j1
+
+      - name: Build firmware
+        run: |
+          set -euo pipefail
+          cd wrt
+          if timeout 21600 make -j"$(nproc)" V=w 2>&1 | tee /tmp/build.log; then
+            echo "编译成功"
+          else
+            echo "ERROR: 编译失败，日志尾部如下"
+            tail -200 /tmp/build.log
+            exit 1
+          fi
+
+      - name: Verify kernel 6.12.120 BTF and firmware
+        run: |
+          set -euo pipefail
+          cd wrt
+          KC=$(find build_dir -path '*linux-qualcommax_ipq60xx/linux-6.12.120/.config' | head -1)
+          [ -n "$KC" ] && [ -f "$KC" ] || { echo "ERROR: 找不到 6.12.120 内核 .config"; exit 1; }
+          echo "内核配置: $KC"
+          for o in CONFIG_DEBUG_INFO=y CONFIG_DEBUG_INFO_BTF=y CONFIG_BPF=y CONFIG_BPF_SYSCALL=y CONFIG_BPF_JIT=y \
+                   CONFIG_XDP_SOCKETS=y CONFIG_KPROBES=y CONFIG_KPROBE_EVENTS=y CONFIG_BPF_EVENTS=y \
+                   CONFIG_PERF_EVENTS=y CONFIG_NET_INGRESS=y CONFIG_NET_EGRESS=y CONFIG_NET_CLS_BPF=y \
+                   CONFIG_DEVTMPFS=y CONFIG_DEVTMPFS_MOUNT=y; do
+            grep -q "^$o$" "$KC" || { echo "ERROR: 内核缺少 $o"; exit 1; }
+          done
+          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set$' "$KC" || { echo "ERROR: DEBUG_INFO_REDUCED 被开启"; exit 1; }
+          KREL=$(find build_dir -path '*linux-qualcommax_ipq60xx/linux-6.12.120/include/config/kernel.release' | head -1)
+          [ -n "$KREL" ] && [ "$(cat "$KREL")" = "$KERNEL_VERSION" ] || { echo "ERROR: 内核版本不是 $KERNEL_VERSION"; exit 1; }
+          VML=$(find build_dir -path '*linux-qualcommax_ipq60xx/linux-6.12.120/vmlinux' | head -1)
+          [ -n "$VML" ] && readelf -SW "$VML" | grep -q '\.BTF' || { echo "ERROR: vmlinux 没有 .BTF 段"; exit 1; }
+          echo "OK: 内核 $KERNEL_VERSION，.BTF 段存在"
+
+          BIN="bin/targets/${TARGET}"
+          FACTORY=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*squashfs-factory.bin" | head -1)
+          SYSUM=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*squashfs-sysupgrade.bin" | head -1)
+          MANIFEST=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*.manifest" | head -1)
+          [ -n "$FACTORY" ] && [ -f "$FACTORY" ] || { echo "ERROR: 找不到 factory.bin"; exit 1; }
+          [ -n "$SYSUM" ] && [ -f "$SYSUM" ] || { echo "ERROR: 找不到 sysupgrade.bin"; exit 1; }
+          [ -n "$MANIFEST" ] && [ -f "$MANIFEST" ] || { echo "ERROR: 找不到 manifest"; exit 1; }
+          ls -lh "$FACTORY" "$SYSUM" "$MANIFEST"
+          # manifest 终检：必需插件在、OpenClash 不在
+          for p in luci-theme-vantage luci-app-fwinstaller daed-next luci-app-daed-next daestudio-runtime wpad-openssl; do
+            grep -q "^$p " "$MANIFEST" || { echo "ERROR: manifest 缺少 $p"; exit 1; }
+          done
+          if grep -qiE '^luci-app-openclash |^clash-meta-core ' "$MANIFEST"; then echo "ERROR: manifest 出现 OpenClash"; exit 1; fi
+          echo "OK: manifest 检查通过，无 OpenClash"
+
+          # FIT 内核实际大小不能超过 p16 12MiB
+          FIT=$(find build_dir -path '*linux-qualcommax_ipq60xx/linux-6.12.120*' -name 'Image-uImage.itb' 2>/dev/null | head -1)
+          if [ -n "$FIT" ] && [ -f "$FIT" ]; then
+            SZ=$(stat -c%s "$FIT")
+            echo "内核镜像 $FIT: $((SZ/1024)) KiB"
+            [ "$SZ" -le $((12*1024*1024)) ] || { echo "ERROR: 内核超过 12MiB p16 槽"; exit 1; }
+          else
+            echo "WARN: 未定位到 Image-uImage.itb，跳过单独的内核大小测量（factory.bin 内已按 12MiB 槽打包）"
+          fi
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          cd wrt
+          BIN="bin/targets/${TARGET}"
+          mkdir -p ../release
+          FACTORY=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*squashfs-factory.bin" | head -1)
+          SYSUM=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*squashfs-sysupgrade.bin" | head -1)
+          MANIFEST=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*.manifest" | head -1)
+          cp "$FACTORY" ../release/transition-ax1800pro-factory.bin
+          cp "$SYSUM" ../release/transition-ax1800pro-sysupgrade.bin
+          cp "$MANIFEST" ../release/transition-ax1800pro.manifest
+          INITRAMFS=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*initramfs*uImage.itb" | head -1)
+          [ -n "$INITRAMFS" ] && [ -f "$INITRAMFS" ] && cp "$INITRAMFS" ../release/transition-ax1800pro-initramfs.itb || true
+          cp ../repartition/gpt/fnos/gpt.bin ../release/gpt-fnos.bin
+          cp ../repartition/gpt/fnos/gpt-backup.bin ../release/gpt-fnos-backup.bin
+          cp ../repartition/gpt/inextos/gpt.bin ../release/gpt-inextos.bin
+          cp ../repartition/gpt/inextos/gpt-backup.bin ../release/gpt-inextos-backup.bin
+          cp ../openwrt-commit.txt ../release/
+          {
+            echo "OPENWRT_BRANCH=${OPENWRT_BRANCH}"
+            echo "OPENWRT_COMMIT=${OPENWRT_COMMIT}"
+            echo "KERNEL_VERSION=${KERNEL_VERSION}"
+            echo "DEVICE=${DEVICE}"
+            echo "TARGET=${TARGET}"
+            echo "RELEASE_TAG=${RELEASE_TAG}"
+            echo "OPENCLASH=disabled"
+            echo "THEME=luci-theme-vantage"
+            echo "DAESTUDIO=daed-next-2.0.9 + dae-2.1.3"
+          } > ../release/build-versions.txt
+          (cd ../release && sha256sum * > sha256sums.txt)
+          ls -lh ../release
+          cd ..
+          git -C . status --short >/dev/null 2>&1 || true
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: transition-ax1800pro-${{ github.run_id }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
+          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}，FIT 12MiB 槽，保留 BTF/eBPF/KPROBES，供 DaeStudio dae CO-RE 使用）
+          - 定位：p16 内核 + p18 rootfs 过渡固件；内置「系统 → 固件安装器」，支持两阶段刷写：
+            1) 先刷入目标 GPT（fnOS 新布局或 iNextOS 旧布局），手动重启后仍进入本固件；
+            2) 重启后到固件安装器点击「刷入系统固件」，下载并刷入对应目标的 p16 内核与 rootfs；不改 p18，不自动重启。
+          - 想刷 fnOS：选 fnOS GPT（p27=15GiB rootfs，p28=212.48GiB 存储）+ fnOS 固件；想刷 iNextOS：选 iNextOS GPT（p27=3GiB 下载区，p28=224.48GiB rootfs）+ iNextOS 固件。
+          - 主题：luci-theme-vantage；无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。
+          - 代理面板：DaeStudio（daed-next v2.0.9 面板 + dae v2.1.3 数据面 + geoip/geosite），端口 :2023；未安装 OpenClash。
+          - 管理地址 http://192.168.1.1，默认 root 空密码；U-Boot Web 刷 transition-ax1800pro-factory.bin，sysupgrade.bin 用于过渡固件内部升级。"
+          gh release create "$RELEASE_TAG" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "AX1800 Pro Transition $RELEASE_TAG" \
+            --notes "$NOTES"
