@@ -135,7 +135,7 @@ status_cmd() {
 		echo "inextos_supported=0"
 	fi
 	echo "inextos_612_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
-	echo "inextos_618_tag=$(latest_tag leileia-bot/iNextOS-618)"
+	echo "inextos_618_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS-618)"
 }
 
 mount_work_disk() {
@@ -275,7 +275,7 @@ run_install() {
 		inextos|inextos-612|inextos-618)
 			[ "$layout" = legacy ] || fail "当前 GPT 不是 iNextOS 布局（p27=3GiB 下载区，p28=224.48GiB rootfs）；请先刷入 iNextOS GPT 并重启"
 			case "$sys" in
-				inextos-618) REPO=leileia-bot/iNextOS-618 ;;
+				inextos-618) REPO=leileia-bot/ax1800pro-iNextOS-618 ;;
 				*) REPO=leileia-bot/ax1800pro-iNextOS ;;
 			esac
 			KERNEL=inextos-kernel.itb
