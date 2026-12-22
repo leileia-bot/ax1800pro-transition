@@ -1,13 +1,11 @@
 # ax1800pro-transition
 
-京东云亚瑟 AX1800 Pro（RE-SS-01，IPQ6000）通用过渡/维护固件，运行在 p16 内核 + p18 rootfs，用于切换和刷写 p27/p28 上的 iNextOS（含 6.12 稳定版、6.18 快照版）。fnOS 已停止维护，不再提供入口。修改 p27/p28 的 GPT 不影响 p16/p18。
+京东云亚瑟 AX1800 Pro（RE-SS-01，IPQ6000）通用过渡/维护固件，运行在 p16 内核 + p18 rootfs，用于切换和刷写 p27/p28 上的 iNextOS（含 6.12 稳定版、6.18 快照版）。
 
 ## 功能
 
-- 基于 OpenWrt `openwrt-25.12` 最新 6.12 内核和亚瑟 DTS，保留 BTF/eBPF，全量 kmod 不裁剪。
-- WiFi：ath11k + `wpad-openssl`，默认开启 5G（CN ch36 HE80）和 2.4G（CN ch1 HE20）。
-- LuCI 主题：`luci-theme-vantage`。
-- 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite；不安装 OpenClash。
+- 基于 OpenWrt `openwrt-25.12` 最新 6.12 内核和亚瑟 DTS，保留 BTF/eBPF。
+- 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite。
 - 内置 **服务 → 固件安装器**：包含 iNextOS 主 GPT 与盘尾备份 GPT，以及 `curl`、`xz`、`e2fsprogs`、`kmod-fs-ext4` 等刷写工具链；界面按 2 个版本分别展示介绍、最新 Release 与刷写入口：
   - iNextOS 6.12 稳定版（`ax1800pro-iNextOS`，每月 1 日 08:00 自动构建）
   - iNextOS 6.18 快照版（`ax1800pro-iNextOS-edge`，每 7 天/每周一 08:00 自动构建）
