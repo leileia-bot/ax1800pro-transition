@@ -10,7 +10,7 @@
 - 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite；不安装 OpenClash。
 - 内置 **服务 → 固件安装器**：包含 iNextOS 主 GPT 与盘尾备份 GPT，以及 `curl`、`xz`、`e2fsprogs`、`kmod-fs-ext4` 等刷写工具链；界面按 2 个版本分别展示介绍、最新 Release 与刷写入口：
   - iNextOS 6.12 稳定版（`ax1800pro-iNextOS`，每月 1 日 08:00 自动构建）
-  - iNextOS 6.18 快照版（`ax1800pro-iNextOS-618`，每 7 天/每周一 08:00 自动构建）
+  - iNextOS 6.18 快照版（`ax1800pro-iNextOS-edge`，每 7 天/每周一 08:00 自动构建）
   目标系统的内核、rootfs 和脚本由安装器自动下载并按 `sha256sums.txt` 校验。
 
 ## 刷入本过渡固件
