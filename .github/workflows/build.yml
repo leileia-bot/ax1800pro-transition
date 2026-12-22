@@ -170,6 +170,7 @@ jobs:
           grep -q 'loadTasks' "$FW_JS" && grep -q 'fwi-track' "$FW_JS" && grep -q 'fwi-slide' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少进度条渲染"; exit 1; }
           grep -q 'fnos-618' "$FW_BIN" && grep -q 'inextos-618' "$FW_BIN" && grep -q 'fnos_618_tag' "$FW_BIN" && grep -q 'inextos_618_tag' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 4 版本支持"; exit 1; }
           grep -q 'fnos-618' "$FW_JS" && grep -q 'inextos-618' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 4 版本或完成提示"; exit 1; }
+          grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }
 
       - name: Add BTF/eBPF kernel config
         run: |
@@ -364,6 +365,7 @@ jobs:
           grep -q 'tasks_cmd' "$FW_BIN_R" && grep -q 'task_add' "$FW_BIN_R" || { echo "ERROR: rootfs fwinstaller 后台不是进度版"; exit 1; }
           grep -q 'fwi-track' "$FW_JS_R" && grep -q 'fwi-slide' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 前端不是进度版"; exit 1; }
           grep -q 'fnos-618' "$FW_BIN_R" && grep -q 'inextos-618' "$FW_BIN_R" && grep -q 'fwi-result' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 4 版本或完成提示"; exit 1; }
+          grep -q 'concat(rows)' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 版本卡片未展开 rows"; exit 1; }
           echo "OK: 固件安装器进度条文件已打包"
 
           # FIT 内核实际大小不能超过 p16 12MiB
