@@ -1,12 +1,11 @@
 #!/bin/sh
-# AX1800 Pro 过渡固件：GPT 写入 + iNextOS / fnOS 四版本固件下载与刷写后台
+# AX1800 Pro 过渡固件：GPT 写入 + iNextOS 双版本固件下载与刷写后台
 # 两阶段流程：
-#   1) gpt <fnos|inextos> 写入目标 GPT，手动重启后仍从 p16+p18 过渡固件启动
-#   2) start <fnos-612|fnos-618|inextos-612|inextos-618> [tag]
+#   1) gpt inextos 写入目标 GPT，手动重启后仍从 p16+p18 过渡固件启动
+#   2) start <inextos-612|inextos-618> [tag]
 #      校验当前 GPT 与目标一致，再下载对应 Release 并刷入目标内核/rootfs
-# 稳定版（6.12）：fnos-612 / inextos-612；快照版（6.18）：fnos-618 / inextos-618
-# 新 GPT（fnos）：p27=15GiB rootfs + p28=212.48GiB 存储，下载临时使用 p28，完成后清理并卸载
-# 旧 GPT（inextos）：p27=3GiB 下载区 + p28=224.48GiB rootfs，下载临时使用 p27，完成后清理并卸载
+# 稳定版（6.12）：inextos-612；快照版（6.18）：inextos-618
+# GPT（inextos）：p27=3GiB 下载区 + p28=224.48GiB rootfs，下载临时使用 p27，完成后清理并卸载
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 STATE=/tmp/fwinstaller.state
 LOG=/tmp/fwinstaller.log
@@ -82,7 +81,7 @@ pid_alive() {
 p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
 
-# fnos-new: 新 GPT（p27=31457280，p28=445595615）；legacy: 旧 GPT（p27=6291456，p28=470761439）
+# fnos-new: 已停止维护的旧 fnOS 布局（p27=31457280，p28=445595615）；legacy: iNextOS 布局（p27=6291456，p28=470761439）
 detect_layout() {
 	ps27="$(p27_size)"; ps28="$(p28_size)"
 	if [ "$ps27" = 31457280 ] && [ "$ps28" = 445595615 ]; then echo fnos-new
@@ -129,18 +128,12 @@ status_cmd() {
 	echo "running=$running"
 	echo "layout=$layout"
 	echo "kernel=$(uname -r)"
-	if [ "$layout" = fnos-new ]; then
-		echo "fnos_gpt_ready=1"; echo "inextos_gpt_ready=1"
-		echo "fnos_supported=1"; echo "inextos_supported=0"
-	elif [ "$layout" = legacy ]; then
-		echo "fnos_gpt_ready=1"; echo "inextos_gpt_ready=1"
-		echo "fnos_supported=0"; echo "inextos_supported=1"
+	echo "inextos_gpt_ready=1"
+	if [ "$layout" = legacy ]; then
+		echo "inextos_supported=1"
 	else
-		echo "fnos_gpt_ready=1"; echo "inextos_gpt_ready=1"
-		echo "fnos_supported=0"; echo "inextos_supported=0"
+		echo "inextos_supported=0"
 	fi
-	echo "fnos_612_tag=$(latest_tag leileia-bot/ax1800pro-fnos)"
-	echo "fnos_618_tag=$(latest_tag leileia-bot/ax1800pro-fnos-618)"
 	echo "inextos_612_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
 	echo "inextos_618_tag=$(latest_tag leileia-bot/iNextOS-618)"
 }
@@ -197,8 +190,6 @@ write_gpt() {
 	grep -q '^/dev/mmcblk0p27 ' /proc/mounts && fail "p27 已挂载，请先卸载再写 GPT"
 	grep -q '^/dev/mmcblk0p28 ' /proc/mounts && fail "p28 已挂载，请先卸载再写 GPT"
 	case "$target" in
-		fnos)
-			G="$GPTDIR/fnos"; SHA_MAIN=a7fbd05d942fa13a831e3eded6b2b8ef9577cebfccca1f92ab6d934397b02912; SHA_BAK=7e7a5e76866c34bf963f958ca817c9e85b9148349ccc271823fbd23d964f6407 ;;
 		inextos)
 			G="$GPTDIR/inextos"; SHA_MAIN=6551afa271a2a321fb483903aa08e00342af65e18c3d9a4d0785b720c5c06d91; SHA_BAK=f247f4ff5717dc09f58caf845d82a10adbc1564adb9a9d72bf5bfbd85536d9fc ;;
 		*) fail "未知目标: $target" ;;
@@ -283,23 +274,12 @@ run_install() {
 	case "$sys" in
 		inextos|inextos-612|inextos-618)
 			[ "$layout" = legacy ] || fail "当前 GPT 不是 iNextOS 布局（p27=3GiB 下载区，p28=224.48GiB rootfs）；请先刷入 iNextOS GPT 并重启"
-			family=inextos
 			case "$sys" in
 				inextos-618) REPO=leileia-bot/iNextOS-618 ;;
 				*) REPO=leileia-bot/ax1800pro-iNextOS ;;
 			esac
 			KERNEL=inextos-kernel.itb
 			ROOTFS=inextos-rootfs-ax1800pro.ext4.xz
-			;;
-		fnos|fnos-612|fnos-618)
-			[ "$layout" = fnos-new ] || fail "当前 GPT 不是 fnOS 新布局（p27=15GiB rootfs，p28=212.48GiB 存储）；请先刷入 fnOS GPT 并重启"
-			family=fnos
-			case "$sys" in
-				fnos-618) REPO=leileia-bot/ax1800pro-fnos-618 ;;
-				*) REPO=leileia-bot/ax1800pro-fnos ;;
-			esac
-			KERNEL=fnos-kernel.itb
-			ROOTFS=fnos-rootfs-ax1800pro.ext4.xz
 			;;
 		*) fail "未知系统版本: $sys" ;;
 	esac
@@ -315,17 +295,10 @@ run_install() {
 	task_finish env_check 0 0 "布局 $layout 校验通过"
 
 	set_state running "准备下载工作区"
-	if [ "$family" = fnos ]; then
-		grep -q '^/dev/mmcblk0p27 ' /proc/mounts && fail "p27 已挂载，不能把 p27 当下载盘或覆盖正在使用的分区"
-		task_add work "准备下载工作区" "检查 p28 分区并挂载（必要时自动格式化）"
-		MNT=$(mount_work_disk mmcblk0p28 /mnt/p28 fnos-work work) || fail "p28 无法作为下载工作区（详见日志）"
-		WORK="$MNT/fwinstaller-work"
-	else
-		grep -q '^/dev/mmcblk0p28 ' /proc/mounts && fail "p28 已挂载，不能从正在运行的 p28 覆盖自己"
-		task_add work "准备下载工作区" "检查 p27 分区并挂载（必要时自动格式化）"
-		MNT=$(mount_work_disk mmcblk0p27 /mnt/p27 p27-download work) || fail "p27 无法作为下载区（详见日志）"
-		WORK="$MNT/fwinstaller-work"
-	fi
+	grep -q '^/dev/mmcblk0p28 ' /proc/mounts && fail "p28 已挂载，不能从正在运行的 p28 覆盖自己"
+	task_add work "准备下载工作区" "检查 p27 分区并挂载（必要时自动格式化）"
+	MNT=$(mount_work_disk mmcblk0p27 /mnt/p27 p27-download work) || fail "p27 无法作为下载区（详见日志）"
+	WORK="$MNT/fwinstaller-work"
 	say "下载目录: $WORK（挂载点 $MNT）"
 	FREE=$(df -Pm "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
 	say "工作区可用空间: ${FREE:-unknown} MiB"
@@ -356,7 +329,7 @@ run_install() {
 	[ -n "$RSHA" ] || fail "无法取得 rootfs SHA256"
 	task_finish verify 0 0 "4 个文件 SHA256 全部通过"
 
-	if [ "$family" = fnos ]; then set_state running "刷写 p16 内核和 p27 系统（约数分钟，请勿断电）"; else set_state running "刷写 p16 内核和 p28 系统（约数分钟，请勿断电）"; fi
+	set_state running "刷写 p16 内核和 p28 系统（约数分钟，请勿断电）"
 	task_add flash "写入目标系统" "执行 install-to-emmc.sh"
 	say "开始执行 install-to-emmc.sh"
 	EXPECT_ROOTFS_SHA256="$RSHA" sh "$WORK/$SCRIPT" "$WORK/$KERNEL" "$WORK/$ROOTFS" &
@@ -413,26 +386,20 @@ case "$1" in
 	tasks) tasks_cmd ;;
 	log) tail -n 120 "$LOG" 2>/dev/null || true ;;
 	gpt)
-		case "$2" in fnos|inextos) start_job _gpt "$2" ;; *) echo "用法: fwinstaller gpt <fnos|inextos>"; exit 2 ;; esac ;;
+		case "$2" in inextos) start_job _gpt inextos ;; *) echo "用法: fwinstaller gpt inextos"; exit 2 ;; esac ;;
 	start)
 		case "$2" in
-			fnos|fnos-612)
-				[ "$(detect_layout)" = fnos-new ] || { echo "错误: 当前 GPT 不是 fnOS 新布局，请先刷 fnOS GPT 并重启"; exit 2; }
-				sys=fnos-612 ;;
-			fnos-618)
-				[ "$(detect_layout)" = fnos-new ] || { echo "错误: 当前 GPT 不是 fnOS 新布局，请先刷 fnOS GPT 并重启"; exit 2; }
-				sys=fnos-618 ;;
 			inextos|inextos-612)
-				[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是 iNextOS 旧布局，请先刷 iNextOS GPT 并重启"; exit 2; }
+				[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是 iNextOS 布局，请先刷 iNextOS GPT 并重启"; exit 2; }
 				sys=inextos-612 ;;
 			inextos-618)
-				[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是 iNextOS 旧布局，请先刷 iNextOS GPT 并重启"; exit 2; }
+				[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是 iNextOS 布局，请先刷 iNextOS GPT 并重启"; exit 2; }
 				sys=inextos-618 ;;
-			*) echo "错误: 只支持 fnos-612、fnos-618、inextos-612、inextos-618"; exit 2 ;;
+			*) echo "错误: 只支持 inextos-612、inextos-618"; exit 2 ;;
 		esac
 		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$3" ;;
 	_gpt) write_gpt "$2" ;;
 	_run) run_install "$2" "$3" ;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt <fnos|inextos>|start <fnos-612|fnos-618|inextos-612|inextos-618> [tag]}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt inextos|start <inextos-612|inextos-618> [tag]}"; exit 1 ;;
 esac
