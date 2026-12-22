@@ -25,7 +25,10 @@ var TASK_CSS = [
 	'@keyframes fwi-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
 	'.fwi-meta{margin-top:6px;font-size:12px;color:#334155;font-variant-numeric:tabular-nums;line-height:1.4;word-break:break-word;}',
 	'.fwi-detail{margin-top:3px;font-size:12px;color:#64748b;line-height:1.45;word-break:break-word;}',
-	'.is-failed .fwi-detail{color:#b91c1c;}'
+	'.is-failed .fwi-detail{color:#b91c1c;}',
+	'.fwi-result{display:none;margin:10px 0;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:600;line-height:1.5;}',
+	'.fwi-result.is-done{border:1px solid #16a34a;background:#dcfce7;color:#166534;}',
+	'.fwi-result.is-failed{border:1px solid #dc2626;background:#fee2e2;color:#991b1b;}'
 ].join('\n');
 
 function parseKV(text) {
@@ -107,8 +110,9 @@ function fmtDuration(sec) {
 
 return view.extend({
 	render: function() {
-		var statusEl, stepEl, layoutEl, kernelEl, logEl, taskListEl, emptyEl, logDetails;
-		var btnFnosGpt, btnInxGpt, btnFnosFw, btnInxFw, tagFnos, tagInx;
+		var statusEl, stepEl, layoutEl, kernelEl, logEl, taskListEl, emptyEl, resultEl, logDetails;
+		var btnFnosGpt, btnInxGpt, btnFnos612Fw, btnFnos618Fw, btnInx612Fw, btnInx618Fw;
+		var tagFnos612, tagFnos618, tagInx612, tagInx618;
 		var taskNodes = {}, currentJobKey = null;
 
 		function applyStatus(st) {
@@ -122,12 +126,16 @@ return view.extend({
 			if (stepEl) stepEl.textContent = st.step || '等待操作';
 			if (layoutEl) layoutEl.textContent = layoutLabel(layout);
 			if (kernelEl) kernelEl.textContent = st.kernel || '';
-			if (tagFnos) tagFnos.textContent = st.fnos_tag || 'latest';
-			if (tagInx) tagInx.textContent = st.inextos_tag || 'latest';
+			if (tagFnos612) tagFnos612.textContent = st.fnos_612_tag || 'latest';
+			if (tagFnos618) tagFnos618.textContent = st.fnos_618_tag || 'latest';
+			if (tagInx612) tagInx612.textContent = st.inextos_612_tag || 'latest';
+			if (tagInx618) tagInx618.textContent = st.inextos_618_tag || 'latest';
 			if (btnFnosGpt) btnFnosGpt.disabled = busy;
 			if (btnInxGpt) btnInxGpt.disabled = busy;
-			if (btnFnosFw) btnFnosFw.disabled = busy || layout !== 'fnos-new';
-			if (btnInxFw) btnInxFw.disabled = busy || layout !== 'legacy';
+			if (btnFnos612Fw) btnFnos612Fw.disabled = busy || layout !== 'fnos-new';
+			if (btnFnos618Fw) btnFnos618Fw.disabled = busy || layout !== 'fnos-new';
+			if (btnInx612Fw) btnInx612Fw.disabled = busy || layout !== 'legacy';
+			if (btnInx618Fw) btnInx618Fw.disabled = busy || layout !== 'legacy';
 		}
 
 		function createTaskNode(t) {
@@ -226,10 +234,36 @@ return view.extend({
 			tasks.forEach(updateTaskNode);
 		}
 
+		function applyResult(st, tasks) {
+			if (!resultEl) return;
+			var state = st.state || 'idle';
+			if (!tasks.length) {
+				if (state === 'done' || state === 'failed') {
+					resultEl.className = 'fwi-result ' + (state === 'failed' ? 'is-failed' : 'is-done');
+					resultEl.textContent = state === 'failed' ? ('处理失败 ✕ ' + (st.step || '请查看日志')) : ('处理完成 ✅ ' + (st.step || '请按上方提示手动重启'));
+					resultEl.style.display = 'block';
+				} else {
+					resultEl.style.display = 'none';
+				}
+				return;
+			}
+			var active = tasks.some(function(t) { return t.state !== 'done' && t.state !== 'failed'; });
+			if (active) { resultEl.style.display = 'none'; return; }
+			var failed = tasks.filter(function(t) { return t.state === 'failed'; }).length;
+			var done = tasks.filter(function(t) { return t.state === 'done'; }).length;
+			var ok = failed === 0 && state !== 'failed';
+			resultEl.className = 'fwi-result ' + (ok ? 'is-done' : 'is-failed');
+			resultEl.textContent = ok
+				? ('处理完成 ✅ 共 ' + done + ' 项，已全部完成。' + (st.step || '请按上方提示手动重启。'))
+				: ('处理结束：' + done + ' 项完成，' + failed + ' 项失败。请查看失败项与原始日志。');
+			resultEl.style.display = 'block';
+		}
+
 		function refresh() {
 			return Promise.all([ loadStatus(), loadTasks(), loadLog() ]).then(function(res) {
 				applyStatus(res[0]);
 				renderTasks(res[1]);
+				applyResult(res[0], res[1]);
 				if (logEl && res[2] !== logEl.textContent) {
 					logEl.textContent = res[2] || '(暂无日志)';
 					if (logDetails && logDetails.open) logEl.scrollTop = logEl.scrollHeight;
@@ -248,26 +282,43 @@ return view.extend({
 			var name = sys === 'fnos' ? 'fnOS' : 'iNextOS';
 			runCmd([ 'gpt', sys ], '确认写入 ' + name + ' GPT？\n\n只写 GPT，不会自动重启；p27/p28 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
 		}
+		function fwName(sys) {
+			var isFnos = sys.indexOf('fnos') === 0;
+			var is618 = sys.indexOf('-618') > 0;
+			return (isFnos ? 'fnOS' : 'iNextOS') + (is618 ? ' 6.18 快照版' : ' 6.12 稳定版');
+		}
 		function startFw(sys, tag) {
-			var name = sys === 'fnos' ? 'fnOS' : 'iNextOS';
+			var name = fwName(sys);
 			var ver = (tag && tag !== 'latest') ? tag : 'latest';
-			var target = sys === 'fnos' ? 'p16 内核和 p27 系统' : 'p16 内核和 p28 系统';
+			var target = sys.indexOf('fnos') === 0 ? 'p16 内核和 p27 系统' : 'p16 内核和 p28 系统';
 			runCmd([ 'start', sys, (tag && tag !== 'latest') ? tag : '' ], '确认刷入 ' + name + ' ' + ver + '？\n\n将下载 Release 并覆盖 ' + target + '，不会修改 p18 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。');
 		}
 		function mkBtn(label, handler) {
 			return E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'style': 'padding:6px 14px;margin-right:8px;', 'click': handler }, label);
 		}
-		function card(sys, title, desc, tagSetter, gptBtnSetter, fwBtnSetter) {
+		function versionRow(sys, title, badge, badgeStyle, desc, tagSetter, btnSetter) {
 			var tagEl = E('span', { 'style': 'font-family:monospace;color:#334155;' }, '…');
 			tagSetter(tagEl);
-			var b1 = mkBtn('1. 刷入 GPT（需重启）', function() { startGpt(sys); });
-			var b2 = mkBtn('2. 刷入系统固件', function() { startFw(sys, tagEl.textContent); });
-			gptBtnSetter(b1); fwBtnSetter(b2);
+			var b = mkBtn('2. 刷入此版本', function() { startFw(sys, tagEl.textContent); });
+			btnSetter(b);
+			return E('div', { 'style': 'border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-top:10px;background:#fff;' }, [
+				E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;' }, [
+					E('span', { 'style': 'font-size:15px;font-weight:600;color:#0f172a;' }, title),
+					E('span', { 'style': 'font-size:12px;padding:1px 8px;border-radius:999px;' + badgeStyle }, badge)
+				]),
+				E('div', { 'style': 'font-size:13px;color:#475569;line-height:1.55;' }, desc),
+				E('div', { 'style': 'font-size:12px;color:#64748b;margin:8px 0;' }, [ '最新 Release: ', tagEl ]),
+				E('div', {}, [ b ])
+			]);
+		}
+		function systemCard(sys, title, desc, gptBtnSetter, rows) {
+			var b1 = mkBtn('1. 刷入 ' + (sys === 'fnos' ? 'fnOS' : 'iNextOS') + ' GPT（需重启）', function() { startGpt(sys); });
+			gptBtnSetter(b1);
 			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
 				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, title),
-				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;' }, desc),
-				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:10px;' }, [ '最新 Release: ', tagEl ]),
-				E('div', {}, [ b1, b2 ])
+				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.5;' }, desc),
+				E('div', {}, [ b1 ]),
+				rows
 			]);
 		}
 
@@ -277,6 +328,7 @@ return view.extend({
 			layoutEl = E('span', { 'style': 'color:#334155;' }, '…');
 			kernelEl = E('span', { 'style': 'font-family:monospace;color:#334155;' }, '');
 			emptyEl = E('div', { 'class': 'fwi-empty' }, '点击上方按钮开始；执行后这里会逐条显示下载、校验、格式化与刷写进度。');
+			resultEl = E('div', { 'class': 'fwi-result' }, '');
 			taskListEl = E('div', { 'class': 'fwi-list' });
 			logEl = E('pre', { 'style': 'margin:10px 0 0;padding:12px;background:#0f172a;color:#e2e8f0;border-radius:8px;max-height:320px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.45;' }, res[2] || '(暂无日志)');
 			logDetails = E('details', { 'style': 'margin-top:14px;' }, [
@@ -287,24 +339,46 @@ return view.extend({
 			var root = E('div', { 'class': 'cbi-map' }, [
 				E('style', {}, TASK_CSS),
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
-				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;' }, '本固件位于 p16 内核 + p18 rootfs。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页点「2. 刷入系统固件」。想刷 fnOS 就选 fnOS GPT + fnOS 固件；想刷 iNextOS 就选 iNextOS GPT + iNextOS 固件。刷 GPT 不改 p16/p18；刷系统固件会覆盖 p16 及目标系统分区。'),
+				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p16 内核 + p18 rootfs。fnOS 与 iNextOS 各提供 6.12 稳定版、6.18 快照版，共 4 个版本；同一系统的两个版本共用同一 GPT。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择要刷的版本点「2. 刷入此版本」。刷 GPT 不改 p16/p18；刷系统固件会覆盖 p16 及目标系统分区。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
 					E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ])
 				]),
-				card('fnos', 'fnOS', 'p27 15GiB ext4 rootfs，p28 212.48GiB 存储；下载临时放 p28。第二步仅在当前 GPT 为 fnOS 时可点。', function(el) { tagFnos = el; }, function(el) { btnFnosGpt = el; }, function(el) { btnFnosFw = el; }),
-				card('inextos', 'iNextOS', 'p27 3GiB 下载区，p28 224.48GiB ext4 rootfs；下载放 p27。第二步仅在当前 GPT 为 iNextOS 时可点。', function(el) { tagInx = el; }, function(el) { btnInxGpt = el; }, function(el) { btnInxFw = el; }),
+				systemCard('fnos', 'fnOS 系列', 'GPT 布局：p27 15GiB ext4 rootfs + p28 212.48GiB 存储；下载临时使用 p28。6.12 稳定版与 6.18 快照版共用此 GPT。',
+					function(el) { btnFnosGpt = el; },
+					[
+						versionRow('fnos-612', 'fnOS 6.12 稳定版', '稳定版', 'background:#dcfce7;color:#166534;',
+							'基于 OpenWrt openwrt-25.12 与 Linux 6.12，自动合入飞牛官方 ARM64 镜像与更新包；稳定优先，适合日常使用。每月 1 日 08:00（北京时间）自动构建，只保留最新 Release。',
+							function(el) { tagFnos612 = el; }, function(el) { btnFnos612Fw = el; }),
+						versionRow('fnos-618', 'fnOS 6.18 快照版', '快照版', 'background:#fef3c7;color:#92400e;',
+							'基于 OpenWrt master 与 Linux 6.18，跟随上游快照内核和全量 kmod，保留飞牛官方内核/模块/固件与全部补丁；适合尝鲜和验证新内核。每 7 天（每周一 08:00 北京时间）自动构建，只保留最新 Release。',
+							function(el) { tagFnos618 = el; }, function(el) { btnFnos618Fw = el; })
+					]
+				),
+				systemCard('inextos', 'iNextOS 系列', 'GPT 布局：p27 3GiB 下载暂存区 + p28 约 224.48GiB ext4 rootfs；下载临时使用 p27。6.12 稳定版与 6.18 快照版共用此 GPT。',
+					function(el) { btnInxGpt = el; },
+					[
+						versionRow('inextos-612', 'iNextOS 6.12 稳定版', '稳定版', 'background:#dcfce7;color:#166534;',
+							'基于 OpenWrt openwrt-25.12 与 Linux 6.12，叠加 iNextOS K50S ARM64 镜像与 DaeStudio，含已验证的 WiFi 兼容修复；稳定优先，适合日常使用。每月 1 日 08:00（北京时间）自动构建，只保留最新 Release。',
+							function(el) { tagInx612 = el; }, function(el) { btnInx612Fw = el; }),
+						versionRow('inextos-618', 'iNextOS 6.18 快照版', '快照版', 'background:#fef3c7;color:#92400e;',
+							'基于 OpenWrt master 与 Linux 6.18，全量内核和 kmod 跟随上游快照；含 roceos Web WiFi 管理兼容与 20/40/80MHz 频宽修复，适合尝鲜和验证新内核。每 7 天（每周一 08:00 北京时间）自动构建，只保留最新 Release。',
+							function(el) { tagInx618 = el; }, function(el) { btnInx618Fw = el; })
+					]
+				),
 				E('div', { 'style': 'display:flex;align-items:baseline;justify-content:space-between;margin:18px 0 6px;' }, [
 					E('h3', { 'style': 'margin:0;' }, '执行进度'),
 					E('span', { 'style': 'font-size:12px;color:#64748b;' }, '每秒刷新')
 				]),
 				emptyEl,
+				resultEl,
 				taskListEl,
 				logDetails
 			]);
 			applyStatus(res[0]);
 			renderTasks(res[1]);
+			applyResult(res[0], res[1]);
 			poll.add(refresh, 1);
 			return root;
 		});
