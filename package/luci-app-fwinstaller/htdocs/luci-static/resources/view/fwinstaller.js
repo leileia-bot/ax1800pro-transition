@@ -317,9 +317,8 @@ return view.extend({
 			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
 				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, title),
 				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.5;' }, desc),
-				E('div', {}, [ b1 ]),
-				rows
-			]);
+				E('div', {}, [ b1 ])
+			].concat(rows));
 		}
 
 		return Promise.all([ loadStatus(), loadTasks(), loadLog() ]).then(function(res) {
