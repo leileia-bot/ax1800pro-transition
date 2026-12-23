@@ -14,7 +14,7 @@
 - 槽 B 只允许 FIT/Sysupgrade 类型固件，避免 JDCloud 官方多分区固件误写槽 A 后再切到空槽 B。
 - 上传 GPT 时自动按本机 eMMC 实际容量适配过渡 GPT 模板：保持 p1–p27 不变，把 p28 结束扇区扩展到 last usable LBA（N-34），同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
 - 首页（sysinfo）也显示当前槽与切换按钮。
-- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 547KiB（640KiB 槽）。
+- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 502KiB（640KiB 槽）。
 
 ## 启动槽与 GPT 对应关系
 
