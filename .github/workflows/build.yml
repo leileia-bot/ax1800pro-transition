@@ -12,7 +12,10 @@ on:
       - '*.md'
       - 'docs/**'
       - 'uboot/**'
+      - 'repartition/gpt/**'
+      - 'package/fwgpt/**'
       - '.github/workflows/build-uboot.yml'
+      - '.github/workflows/build-gpt.yml'
       - '.github/workflows/build.yml'
       - 'scripts/cleanup-github.sh'
 
@@ -405,7 +408,6 @@ jobs:
           cp "$MANIFEST" ../release/transition-ax1800pro.manifest
           INITRAMFS=$(find "$BIN" -maxdepth 1 -type f -name "*${DEVICE}*initramfs*uImage.itb" | head -1)
           [ -n "$INITRAMFS" ] && [ -f "$INITRAMFS" ] && cp "$INITRAMFS" ../release/transition-ax1800pro-initramfs.itb || true
-          cp ../repartition/gpt/inextos/LAYOUT.txt ../release/gpt-layout.txt
           cp ../openwrt-commit.txt ../release/
           {
             echo "OPENWRT_BRANCH=${OPENWRT_BRANCH}"
@@ -447,7 +449,8 @@ jobs:
           - 仅支持 iNextOS（6.12 稳定版 / 6.18 快照版）与 IMWrt（WiFi-YES / WiFi-NO）；fnOS 已停止维护并移除入口。
           - 主题：luci-theme-vantage v${PLUGIN_VANTAGE_VERSION}；无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。
           - 代理面板：DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} 面板 + dae v${PLUGIN_DAE_VERSION} 数据面 + geoip/geosite），端口 :2023；未安装 OpenClash。
-          - 每月 1 日北京时间 08:00 自动重编：拉取最新 OpenWrt 25.12 源码与插件 Release；发布页 / Tag / 工作流记录仅保留最新一条。
+          - 仓库分工：本工作流只构建过渡固件；双启动 U-Boot 由 build-uboot 单独发布，GPT 模板/fwgpt 工具由 build-gpt 单独发布。U-Boot 与 GPT 工作流均无定时任务，不参与每月 1 日自动构建。
+          - 每月 1 日北京时间 08:00 自动重编本过渡固件：拉取最新 OpenWrt 25.12 源码与插件 Release；发布页 / Tag / 工作流记录按家族仅保留最新一条。
           - 管理地址 http://192.168.1.1，默认 root 空密码；U-Boot Web 刷 transition-ax1800pro-factory.bin，sysupgrade.bin 用于过渡固件内部升级。"
           gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \

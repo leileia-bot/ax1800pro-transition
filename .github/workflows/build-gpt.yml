@@ -1,0 +1,102 @@
+name: build-gpt
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'repartition/gpt/**'
+      - 'package/fwgpt/**'
+      - 'scripts/verify-gpt.py'
+      - 'scripts/test-bootslot.py'
+      - '.github/workflows/build-gpt.yml'
+  # 不设定时：GPT 分区不参与每月 1 日过渡固件自动构建，仅在相关源码变更或手动触发时构建。
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  GPT_TEMPLATE: repartition/gpt/inextos/gpt.bin
+  GPT_LAYOUT: repartition/gpt/inextos/LAYOUT.txt
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare host
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential python3
+          TS=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)
+          echo "BUILD_TS=$TS" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=gpt-ax1800pro-$TS" >> "$GITHUB_ENV"
+
+      - name: Build fwgpt and validate GPT layouts
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gcc -Os -Wall -Wextra -o release/fwgpt-linux-x86_64 package/fwgpt/src/fwgpt.c
+          cp "${GPT_TEMPLATE}" release/gpt-inextos-template.bin
+          cp "${GPT_LAYOUT}" release/gpt-layout.txt
+          cp package/fwgpt/src/fwgpt.c release/fwgpt.c
+          : > release/gpt-validate.txt
+          # p28 结束扇区随容量变化；以下测试扇区数只用于校验主/备 GPT CRC 与 p28 边界重算。
+          for N in 122142720 244277248 483328000; do
+            echo "== total_sectors=${N} ==" | tee -a release/gpt-validate.txt
+            ./release/fwgpt-linux-x86_64 adjust "${GPT_TEMPLATE}" "$N" /tmp/gpt-main.bin /tmp/gpt-backup.bin | tee -a release/gpt-validate.txt
+            python3 scripts/verify-gpt.py "${GPT_TEMPLATE}" /tmp/gpt-main.bin /tmp/gpt-backup.bin "$N" | tee -a release/gpt-validate.txt
+          done
+          python3 scripts/test-bootslot.py ./release/fwgpt-linux-x86_64 | tee -a release/gpt-validate.txt
+          {
+            echo "name=AX1800 Pro GPT template and fwgpt helper"
+            echo "template=${GPT_TEMPLATE}"
+            echo "layout=${GPT_LAYOUT}"
+            echo "build_time=${BUILD_TS}"
+            echo "upstream_policy=manual or gpt-related path changes only; no schedule"
+            echo "build_run=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > release/build-info.txt
+          (cd release && sha256sum * > sha256sums.txt)
+          cat release/build-info.txt
+          cat release/sha256sums.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpt-ax1800pro-${{ github.run_id }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="AX1800 Pro（JDCloud RE-SS-01）GPT 分区模板与 fwgpt 工具
+
+          - 由 \`ax1800pro-transition\` 仓库独立工作流 \`build-gpt\` 构建；不参与每月 1 日过渡固件自动构建（仅手动触发或 GPT 相关路径变更时运行）。
+          - 模板：\`gpt-inextos-template.bin\`（\`repartition/gpt/inextos/gpt.bin\`）；布局说明：\`gpt-layout.txt\`。
+          - \`fwgpt\` 支持 \`adjust <template> <total-sectors> <out-main> <out-backup>\` 按实际 eMMC 容量重算主/备份 GPT，以及 \`bootslot <0|1>\` 修改主/备 BOOTCONFIG 启动槽。
+          - 已校验 64G/128G/256G 测试扇区数的 GPT 头部 CRC、条目 CRC、p1..p27 不变和 p28 结束边界，并完成 bootslot 回归测试，详见 \`gpt-validate.txt\`。
+          - 过渡固件构建仍会把当前仓库中的 GPT 模板和 fwgpt 源码编译进固件安装器。"
+          gh release create "${RELEASE_TAG}" release/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "AX1800 Pro GPT ${BUILD_TS}" \
+            --notes "${NOTES}"
+          OLD=$(gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName --jq '.[].tagName' \
+            | { grep '^gpt-ax1800pro-' || true; } | { grep -v "^${RELEASE_TAG}$" || true; })
+          while IFS= read -r old; do
+            [ -n "$old" ] || continue
+            gh release delete "$old" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag || true
+          done <<< "$OLD"

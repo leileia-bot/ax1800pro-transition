@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 过渡固件与双启动 U-Boot 各保留最新一条 Release/Tag，并清理其余和工作流旧运行。
+# 过渡固件、双启动 U-Boot、GPT 分区各保留最新一条 Release/Tag，并清理其余和工作流旧运行。
 set -euo pipefail
 
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY 未设置}"
@@ -27,10 +27,12 @@ get_latest_release() {
 
 KEEP_TRANSITION="$(get_latest_release "transition-ax1800pro-")"
 KEEP_UBOOT="$(get_latest_release "uboot-ax1800pro-dualboot-")"
+KEEP_GPT="$(get_latest_release "gpt-ax1800pro-")"
 KEEP_TAGS=""
 [ -n "$KEEP_TRANSITION" ] && KEEP_TAGS="$KEEP_TAGS $KEEP_TRANSITION"
 [ -n "$KEEP_UBOOT" ] && KEEP_TAGS="$KEEP_TAGS $KEEP_UBOOT"
-log "保留 Release 家族: transition=${KEEP_TRANSITION:-none} uboot=${KEEP_UBOOT:-none}"
+[ -n "$KEEP_GPT" ] && KEEP_TAGS="$KEEP_TAGS $KEEP_GPT"
+log "保留 Release 家族: transition=${KEEP_TRANSITION:-none} uboot=${KEEP_UBOOT:-none} gpt=${KEEP_GPT:-none}"
 
 while IFS= read -r tag; do
 	[ -n "$tag" ] || continue
@@ -81,13 +83,13 @@ while IFS=' ' read -r rid status; do
 	[ "$ok" = 1 ] || log "WARN: 删除工作流运行失败: ${rid}"
 done < <(gh api --paginate "${API}/actions/runs?per_page=100" --jq '.workflow_runs[] | "\(.id) \(.status)"' 2>/dev/null || true)
 
-# 4) 终检：Release / Tag 各最多 2 条（过渡固件 + U-Boot），且不再残留比当前更早的工作流运行
+# 4) 终检：Release / Tag 各最多 3 条（过渡固件 + U-Boot + GPT），且不再残留比当前更早的工作流运行
 sleep 2
 REL_COUNT="$(gh api --paginate "${API}/releases?per_page=100" --jq '.[].id' 2>/dev/null | grep -c . || true)"
 TAG_COUNT="$(gh api --paginate "${API}/tags?per_page=100" --jq '.[].name' 2>/dev/null | grep -c . || true)"
 REL_COUNT="${REL_COUNT:-0}"; TAG_COUNT="${TAG_COUNT:-0}"
 OLD_RUN="$(gh api --paginate "${API}/actions/runs?per_page=100" --jq ".workflow_runs[] | select(.id < ${GITHUB_RUN_ID}) | .id" 2>/dev/null | head -1 || true)"
 log "清理完成：releases=${REL_COUNT} tags=${TAG_COUNT} older_runs=${OLD_RUN:-none}"
-[ "$REL_COUNT" -le 2 ] || { log "ERROR: Release 数量异常: ${REL_COUNT}"; exit 1; }
-[ "$TAG_COUNT" -le 2 ] || { log "ERROR: Tag 数量异常: ${TAG_COUNT}"; exit 1; }
+[ "$REL_COUNT" -le 3 ] || { log "ERROR: Release 数量异常: ${REL_COUNT}"; exit 1; }
+[ "$TAG_COUNT" -le 3 ] || { log "ERROR: Tag 数量异常: ${TAG_COUNT}"; exit 1; }
 [ -z "$OLD_RUN" ] || { log "ERROR: 仍有旧工作流运行: ${OLD_RUN}"; exit 1; }
