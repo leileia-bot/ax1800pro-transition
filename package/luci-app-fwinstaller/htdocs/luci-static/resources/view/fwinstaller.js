@@ -113,6 +113,7 @@ return view.extend({
 	render: function() {
 		var statusEl, stepEl, layoutEl, kernelEl, logEl, taskListEl, emptyEl, resultEl, logDetails;
 		var btnGpt, btnInx612Fw, btnInx618Fw, btnImwrtYesFw, btnImwrtNoFw;
+		var btnReboot, btnBootA, btnBootB, btnPinA, btnPinB;
 		var tagInx612, tagInx618, tagImwrtYes, tagImwrtNo;
 		var taskNodes = {}, currentJobKey = null;
 
@@ -137,6 +138,9 @@ return view.extend({
 			if (btnInx618Fw) btnInx618Fw.disabled = busy || !ready;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = busy || !ready || !st.imwrt_yes_tag;
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = busy || !ready || !st.imwrt_no_tag;
+			[ btnReboot, btnBootA, btnBootB, btnPinA, btnPinB ].forEach(function(b) {
+				if (b) b.disabled = busy;
+			});
 		}
 
 		function createTaskNode(t) {
@@ -300,6 +304,45 @@ return view.extend({
 			}
 			runCmd([ 'start', sys, realTag ], msg);
 		}
+		function runAction(args, confirmText, rebooting, okMsg) {
+			if (!window.confirm(confirmText)) return;
+			fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
+				if (r.code !== 0) {
+					window.alert('操作失败：' + (r.stderr || r.stdout || ('exit ' + r.code)));
+					refresh();
+					return;
+				}
+				window.alert((r.stdout || okMsg || '操作完成').trim());
+				if (!rebooting) refresh();
+			}).catch(function(e) {
+				if (rebooting) window.alert(okMsg || '设备正在重启，请稍后刷新页面。');
+				else window.alert('调用失败：' + e);
+			});
+		}
+		function rebootNow() {
+			runAction([ 'reboot' ], '确认立即重启设备？\n\n不会改变当前启动槽，设备将按当前 BOOTCONFIG 槽位重新启动。请确保没有安装任务在运行。', true, '设备将在 1 秒后重启。');
+		}
+		function bootSlot(slot) {
+			var label = slot === 0 ? '槽 A（p16 内核 + p28 rootfs）' : '槽 B（p17 内核 + p18 rootfs）';
+			runAction([ 'boot', String(slot) ], '确认切换到' + label + '并立即重启？\n\n会写入主/备 BOOTCONFIG 的默认启动槽，然后重启进入该槽。', true, '已写入启动槽，设备将在 1 秒后重启进入' + label + '。');
+		}
+		function pinSlot(slot) {
+			var label = slot === 0 ? '槽 A（p16 内核 + p28 rootfs）' : '槽 B（p17 内核 + p18 rootfs）';
+			runAction([ 'set-slot', String(slot) ], '确认将默认启动槽固定为' + label + '？\n\n只写入主/备 BOOTCONFIG，不立即重启；下次重启进入该槽。', false);
+		}
+		function slotCard() {
+			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
+				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, '启动槽与重启'),
+				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:8px;line-height:1.55;' }, '槽 A = p16 内核 + p28 rootfs，槽 B = p17 内核 + p18 rootfs。“槽 A/B 启动”会切槽并立即重启；“固定槽 A/B 启动”只写入主备 BOOTCONFIG，不重启。安装任务运行期间这些按钮会被禁用。'),
+				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [
+					btnReboot = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': rebootNow }, '执行重启'),
+					btnBootA = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': function() { bootSlot(0); } }, '槽 A 启动'),
+					btnBootB = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': function() { bootSlot(1); } }, '槽 B 启动'),
+					btnPinA = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': function() { pinSlot(0); } }, '固定槽 A 启动'),
+					btnPinB = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': function() { pinSlot(1); } }, '固定槽 B 启动')
+				])
+			]);
+		}
 		function mkBtn(label, handler) {
 			return E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'style': 'padding:6px 14px;margin-right:8px;', 'click': handler }, label);
 		}
@@ -358,6 +401,7 @@ return view.extend({
 					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ])
 				]),
+				slotCard(),
 				systemCard('inextos', 'iNextOS 系列', 'GPT 布局：p27 3GiB 下载暂存区 + p28 剩余空间 ext4 rootfs（64/128/256G 自适应）。每次刷写先格式化 p27/p28；6.12 稳定版与 6.18 快照版共用此 GPT。',
 					function(el) { btnGpt = el; },
 					[

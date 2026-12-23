@@ -82,6 +82,10 @@ pid_alive() {
 	[ -n "$pst" ] && [ "$pst" != "Z" ]
 }
 
+job_busy() {
+	[ -f "$PIDFILE" ] && pid_alive "$(cat "$PIDFILE" 2>/dev/null)"
+}
+
 disk_sectors() { cat /sys/class/block/mmcblk0/size 2>/dev/null || echo 0; }
 p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
@@ -546,6 +550,29 @@ run_install() {
 	say "===== IMWrt 安装完成，sysupgrade 将自动重启 ====="
 }
 
+set_slot() {
+	slot="$1"
+	case "$slot" in 0|1) ;; *) echo "错误: 槽位必须是 0 或 1"; return 2 ;; esac
+	if job_busy; then echo "错误: 安装任务运行中，不能切换启动槽"; return 1; fi
+	[ -x /usr/sbin/fwgpt ] || { echo "错误: 缺少 /usr/sbin/fwgpt"; return 1; }
+	out=$(/usr/sbin/fwgpt bootslot "$slot" 2>&1) || { echo "错误: 写入 bootconfig 失败: $out"; return 1; }
+	sync
+	label="A（p16 内核 + p28 rootfs）"
+	[ "$slot" = 0 ] || label="B（p17 内核 + p18 rootfs）"
+	echo "$out"
+	echo "已将默认启动槽固定为槽 $label"
+}
+
+schedule_reboot() {
+	( sleep 1; /sbin/reboot ) >/dev/null 2>&1 &
+}
+
+manual_reboot() {
+	if job_busy; then echo "错误: 安装任务运行中，禁止重启"; return 1; fi
+	schedule_reboot
+	echo "设备将在 1 秒后重启"
+}
+
 start_job() {
 	kind="$1"; target="$2"; tag="$3"
 	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then echo "已有任务在运行"; exit 1; fi
@@ -574,5 +601,12 @@ case "$1" in
 		start_job _run "$sys" "$3" ;;
 	_gpt) write_gpt "$2" ;;
 	_run) run_install "$2" "$3" ;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt inextos|start <inextos-612|inextos-618|imwrt-yes|imwrt-no> [tag]}"; exit 1 ;;
+	reboot) manual_reboot || exit 1 ;;
+	set-slot) set_slot "$2" || exit $? ;;
+	boot)
+		set_slot "$2" || exit $?
+		schedule_reboot
+		echo "设备将在 1 秒后重启并进入槽 $2"
+		;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt inextos|start <inextos-612|inextos-618|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac

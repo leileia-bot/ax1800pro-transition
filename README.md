@@ -142,3 +142,12 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 产物发布在 `gpt-ax1800pro-*` Release：GPT 模板 `gpt-inextos-template.bin`、布局说明 `gpt-layout.txt`、`fwgpt`（Linux x86_64 测试/生成用）、`fwgpt.c`、`gpt-validate.txt`、`build-info.txt`、`sha256sums.txt`；不再发布带 64G/128G/256G 固定容量文件名的成品。
 - 工作流内本地校验：在 64G/128G/256G 测试扇区数上运行 `fwgpt adjust`，校验主/备份 GPT 头部 CRC、条目 CRC、p1–p27 不变及 p28 结束边界；并运行 `bootslot` 回归测试。
 - 实际设备上由过渡固件安装器调用 `fwgpt adjust`，或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制。
+
+## 固件安装界面启动槽控制
+
+过渡固件 LuCI 的“过渡固件安装器”页面新增“启动槽与重启”卡片：
+
+- **执行重启**：不修改 BOOTCONFIG，直接重启当前默认槽。
+- **槽 A 启动 / 槽 B 启动**：写入主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 槽位后立即重启，进入 p16+p28 或 p17+p18。
+- **固定槽 A 启动 / 固定槽 B 启动**：只固定 BOOTCONFIG 默认启动槽，不立即重启。
+- 安装任务运行期间上述按钮自动禁用，后端也会拒绝执行，避免和刷写流程冲突。
