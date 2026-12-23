@@ -69,3 +69,4 @@ SSH 等价操作：
 - 源码补丁位于 `uboot/patches/0001-failsafe-dual-boot-slot.patch`，说明见 `uboot/README.md`；由 `.github/workflows/build-uboot.yml` 自动构建并发布 `uboot-ax1800pro-dualboot-*` Release。
 - Web failsafe 固件刷写页新增刷写目标槽（槽 A `0:HLOS`+`rootfs`，槽 B `0:HLOS_1`+`rootfs_1`）以及启动槽切换按钮；`/bootslot` 接口读写 `bootconfig`。
 - 槽 B 配合 GPT：p18 命名 `rootfs_1`、p20 命名 `rootfs`、p17 扩容至 64MiB，用于从 p17 启动 p18 过渡 rootfs；GPT 模板与安装器随下一轮修改同步。
+- 过渡安装器安装 iNextOS 时只写 p16+p28、保留 p17 过渡内核，完成后用 `fwgpt bootslot 0` 自动切回槽 A；因此从 p17 过渡固件安装完 iNextOS 重启即进入 p16，无需再次进 U-Boot 切槽（需使用重新构建后的过渡固件，当前已发布过渡固件仍是旧版）。

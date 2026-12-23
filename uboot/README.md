@@ -33,7 +33,9 @@ U-Boot `bootipq` 不是按 `0:HLOS` 的 bootconfig 值选内核，而是按 `roo
 1. 按住复位进入 `http://192.168.1.1` 的 U-Boot Web failsafe。
 2. 在“固件升级”页选择刷写目标槽并上传固件；成功后自动将所选槽设为下次启动项。
 3. 切换启动槽不需要刷固件，直接点“下次从槽 A/B 启动”，重启生效。
-4. 纯 FIT（如 iNextOS `inextos-kernel.itb`，无附加 rootfs）仍可通过 Webterm 上传后执行 `flash 0:HLOS` 或 `flash 0:HLOS_1`（上传会设置 `fileaddr/filesize`）。
+4. **从槽 B（p17）过渡固件安装 iNextOS**：新版过渡固件的安装器只写 p16 内核和 p28 rootfs，**不改 p17**；写完用 `fwgpt bootslot 0` 把 bootconfig 的 `0:HLOS`/`rootfs`/`0:WIFIFW` 切回 0（槽 A），手动重启直接进入 p16 的 iNextOS。这样 p17/p18 过渡固件始终保留，不需要再进 U-Boot 切回 p16。
+   - 注意：旧版过渡固件没有这个自动切槽，且旧版 `install-to-emmc.sh` 会同步覆盖 p17；必须先更新到包含新安装器的过渡固件（随 GPT 双启动布局一起构建发布）。
+5. 纯 FIT（如 iNextOS `inextos-kernel.itb`，无附加 rootfs）仍可通过 Webterm 上传后执行 `flash 0:HLOS` 或 `flash 0:HLOS_1`（上传会设置 `fileaddr/filesize`）。
 
 ## 本地复现构建
 

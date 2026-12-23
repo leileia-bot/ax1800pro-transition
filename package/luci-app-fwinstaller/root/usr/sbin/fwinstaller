@@ -445,35 +445,34 @@ run_install() {
 		task_finish verify 0 0 "3 个文件 SHA256 全部通过"
 
 		set_state running "刷写 p16 内核和 p28 系统（约数分钟，请勿断电）"
-		task_add flash "写入 iNextOS" "执行 install-to-emmc.sh"
-		say "开始执行 install-to-emmc.sh"
-		EXPECT_ROOTFS_SHA256="$RSHA" sh "$WORK/$SCRIPT" "$WORK/$KERNEL" "$WORK/$ROOTFS" &
-		spid=$!
-		last_detail=""
-		while pid_alive "$spid"; do
-			sleep 1
-			marker=$(grep -E '^== |^p16=|^ROOTFS SHA256 OK|^rootfs\.xz SHA256|写入完成' "$LOG" 2>/dev/null | tail -n 1)
-			case "$marker" in
-				"== 写内核到 p16 ==") nd="写入内核到 p16" ;;
-				"== 同步写入内核到 p17 ==") nd="同步写入内核到 p17" ;;
-				"== p17"*) nd="$marker" ;;
-				"== 写 rootfs 到 p28"*) nd="解压并写入 rootfs 到 p28（约数分钟，请勿断电）" ;;
-				"ROOTFS SHA256 OK") nd="rootfs SHA256 校验通过" ;;
-				p16=*) nd="分区检查通过（$marker）" ;;
-				*) nd="" ;;
-			esac
-			if [ -n "$nd" ] && [ "$nd" != "$last_detail" ]; then
-				last_detail="$nd"
-				task_set flash running -1 0 0 0 "$nd"
-				say "进度: $nd"
-			fi
-		done
-		wait "$spid"; rc=$?
-		if [ "$rc" -ne 0 ]; then
-			task_set flash failed -1 0 0 0 "install-to-emmc.sh 失败（退出码 $rc）"
-			fail "刷写脚本执行失败"
+		task_add flash "写入 iNextOS" "写 p16 内核与 p28 rootfs，保留 p17 过渡内核"
+		say "== 写内核到 p16（保留 p17）=="
+		if ! dd if="$WORK/$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
+			fail "写入 p16 内核失败"
 		fi
-		task_finish flash 0 0 "iNextOS 刷写完成，未自动重启"
+		task_set flash running -1 0 0 0 "解压并写入 rootfs 到 p28（约数分钟，请勿断电）"
+		say "== 解压并写入 rootfs 到 p28 =="
+		if ! xz -dc "$WORK/$ROOTFS" | dd of=/dev/mmcblk0p28 bs=4M conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p28 rootfs 失败"
+			fail "写入 p28 rootfs 失败"
+		fi
+		sync
+		say "写入完成：p16 内核 + p28 rootfs（p17 未改动）"
+		task_finish flash 0 0 "iNextOS 已写入 p16/p28（p17 过渡内核保留）"
+
+		task_add slot "切回启动槽 A" "把 bootconfig 的 firmware 槽位设为 0（p16）"
+		set_state running "切换下次启动到 p16"
+		if [ ! -x /usr/sbin/fwgpt ]; then
+			task_set slot failed -1 0 0 0 "缺少 /usr/sbin/fwgpt"
+			fail "缺少 /usr/sbin/fwgpt，无法自动切换启动槽；请进 U-Boot 手动切回槽 A"
+		fi
+		if ! /usr/sbin/fwgpt bootslot 0 >>"$LOG" 2>&1; then
+			task_set slot failed -1 0 0 0 "fwgpt bootslot 0 失败"
+			fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
+		fi
+		task_finish slot 0 0 "bootconfig 已切回槽 A（下次从 p16 启动）"
+		say "已切回启动槽 A（p16），p17 过渡固件保持不变"
 
 		task_add cleanup "清理临时工作区" "删除下载缓存并卸载 $MNT"
 		set_state running "清理临时工作区"
@@ -481,8 +480,8 @@ run_install() {
 		sync
 		umount "$MNT" 2>/dev/null || true
 		task_finish cleanup 0 0 "已清理 p27 下载缓存并卸载 $MNT"
-		set_state done "iNextOS 安装完成，请手动重启进入新系统"
-		say "===== iNextOS 全部完成，未自动重启 ====="
+		set_state done "iNextOS 安装完成并已切回槽 A，请手动重启进入 p16 新系统"
+		say "===== iNextOS 全部完成，启动槽已设为 A（p16），未自动重启 ====="
 		return 0
 	fi
 

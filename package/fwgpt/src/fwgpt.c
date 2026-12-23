@@ -9,16 +9,29 @@
  * (33 sectors: entries at N-33, header at N-1).
  */
 #include <errno.h>
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define SECTOR_SIZE 512U
 #define MAIN_GPT_SECTORS 34U
 #define BACKUP_GPT_SECTORS 33U
 #define ENTRY_INDEX_P28 27
 #define RESERVED_TAIL_SECTORS 34ULL /* backup entries (N-33..N-2) + header (N-1) */
+
+#define BOOTCONFIG_PART_MAIN "/dev/mmcblk0p2"
+#define BOOTCONFIG_PART_BACKUP "/dev/mmcblk0p3"
+#define BOOTCONFIG_PART_SIZE 336U
+#define BOOTCONFIG_ENTRY_MAX 16U
+#define BOOTCONFIG_ENTRY_SIZE 20U
+#define BOOTCONFIG_ENTRIES_OFFSET 12U
+#define BOOTCONFIG_END_OFFSET (BOOTCONFIG_ENTRIES_OFFSET + BOOTCONFIG_ENTRY_MAX * BOOTCONFIG_ENTRY_SIZE)
+#define BOOTCONFIG_MAGIC_START 0xA3A2A1A0U
+#define BOOTCONFIG_MAGIC_START_TRYMODE 0xA3A2A1A1U
+#define BOOTCONFIG_MAGIC_END 0xB3B2B1B0U
 
 static uint32_t rd32(const unsigned char *p)
 {
@@ -251,13 +264,132 @@ out:
 	return ret;
 }
 
+
+static int read_partition(const char *path, unsigned char *buf, size_t len)
+{
+	int fd = open(path, O_RDONLY);
+	ssize_t n;
+
+	if (fd < 0) {
+		fprintf(stderr, "fwgpt: cannot open %s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	n = pread(fd, buf, len, 0);
+	if (n != (ssize_t)len) {
+		fprintf(stderr, "fwgpt: cannot read %s: %s\n", path,
+			n < 0 ? strerror(errno) : "short read");
+		close(fd);
+		return -1;
+	}
+	close(fd);
+	return 0;
+}
+
+static int write_partition(const char *path, const unsigned char *buf, size_t len)
+{
+	int fd = open(path, O_WRONLY | O_SYNC);
+	ssize_t n;
+
+	if (fd < 0) {
+		fprintf(stderr, "fwgpt: cannot open %s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	n = pwrite(fd, buf, len, 0);
+	if (n != (ssize_t)len) {
+		fprintf(stderr, "fwgpt: cannot write %s: %s\n", path,
+			n < 0 ? strerror(errno) : "short write");
+		close(fd);
+		return -1;
+	}
+	fsync(fd);
+	close(fd);
+	return 0;
+}
+
+static int bootconfig_valid(const unsigned char *buf)
+{
+	uint32_t magic = rd32(buf);
+	uint32_t num = rd32(buf + 8);
+
+	return (magic == BOOTCONFIG_MAGIC_START || magic == BOOTCONFIG_MAGIC_START_TRYMODE) &&
+	       rd32(buf + BOOTCONFIG_END_OFFSET) == BOOTCONFIG_MAGIC_END &&
+	       num <= BOOTCONFIG_ENTRY_MAX;
+}
+
+static int bootslot(const char *slot_arg, const char *main_dev, const char *backup_dev)
+{
+	static const char *fw_parts[] = { "0:HLOS", "rootfs", "0:WIFIFW" };
+	unsigned char buf[BOOTCONFIG_PART_SIZE];
+	uint32_t value, num, i, j;
+	int matched = 0, rootfs = 0;
+	char *endp;
+
+	errno = 0;
+	value = (uint32_t)strtoul(slot_arg, &endp, 10);
+	if (errno != 0 || !endp || *endp != '\0' || value > 1) {
+		fprintf(stderr, "fwgpt: slot must be 0 or 1: %s\n", slot_arg);
+		return 2;
+	}
+
+	if (read_partition(main_dev, buf, sizeof(buf)) != 0) {
+		fprintf(stderr, "fwgpt: trying backup %s\n", backup_dev);
+		if (read_partition(backup_dev, buf, sizeof(buf)) != 0)
+			return 1;
+	}
+	if (!bootconfig_valid(buf)) {
+		fprintf(stderr, "fwgpt: invalid bootconfig in %s\n", main_dev);
+		if (read_partition(backup_dev, buf, sizeof(buf)) != 0 || !bootconfig_valid(buf)) {
+			fprintf(stderr, "fwgpt: invalid bootconfig in backup %s\n", backup_dev);
+			return 1;
+		}
+	}
+
+	num = rd32(buf + 8);
+	for (i = 0; i < num; i++) {
+		unsigned char *ent = buf + BOOTCONFIG_ENTRIES_OFFSET + i * BOOTCONFIG_ENTRY_SIZE;
+		for (j = 0; j < sizeof(fw_parts) / sizeof(fw_parts[0]); j++) {
+			if (strncmp((const char *)ent, fw_parts[j], 16) == 0) {
+				if (rd32(ent + 16) != value)
+					wr32(ent + 16, value);
+				if (j == 1)
+					rootfs = 1;
+				matched++;
+				break;
+			}
+		}
+	}
+	if (!rootfs || !matched) {
+		fprintf(stderr, "fwgpt: rootfs entry not found in bootconfig (matched=%d)\n", matched);
+		return 1;
+	}
+
+	if (write_partition(main_dev, buf, sizeof(buf)) != 0 ||
+	    write_partition(backup_dev, buf, sizeof(buf)) != 0)
+		return 1;
+
+	printf("bootslot=%u matched=%d main=%s backup=%s\n",
+	       value, matched, main_dev, backup_dev);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	unsigned long long total;
 	char *endp;
 
+	if (argc >= 3 && strcmp(argv[1], "bootslot") == 0) {
+		const char *main_dev = argc > 3 ? argv[3] : BOOTCONFIG_PART_MAIN;
+		const char *backup_dev = argc > 4 ? argv[4] : BOOTCONFIG_PART_BACKUP;
+
+		if (argc > 5) {
+			fprintf(stderr, "usage: %s bootslot <0|1> [main-dev] [backup-dev]\n", argv[0]);
+			return 2;
+		}
+		return bootslot(argv[2], main_dev, backup_dev);
+	}
 	if (argc != 6 || strcmp(argv[1], "adjust") != 0) {
 		fprintf(stderr, "usage: %s adjust <template.bin> <total-sectors> <out-main.bin> <out-backup.bin>\n", argv[0]);
+		fprintf(stderr, "       %s bootslot <0|1> [main-dev] [backup-dev]\n", argv[0]);
 		return 2;
 	}
 	errno = 0;
