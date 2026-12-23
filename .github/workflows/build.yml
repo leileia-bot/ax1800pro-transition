@@ -150,6 +150,7 @@ jobs:
           test -x files/usr/sbin/ax1800-wifi-defaults
           test -x files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
           test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin
+          cmp -s ../repartition/gpt/inextos/gpt.bin package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin || { echo "ERROR: fwinstaller GPT 模板与 repartition/gpt 不一致"; exit 1; }
           test -f package/fwgpt/Makefile && test -f package/fwgpt/src/fwgpt.c
           # 把 LuCI 内置「重启」从「系统」菜单挪到「服务」菜单（固件安装器已在本地包中直接放到 services）
           MENU_SYS=feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json
@@ -178,6 +179,7 @@ jobs:
           grep -q 'inextos-612' "$FW_BIN" && grep -q 'inextos-618' "$FW_BIN" && grep -q 'inextos_612_tag' "$FW_BIN" && grep -q 'inextos_618_tag' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 iNextOS 双版本支持"; exit 1; }
           grep -q 'imwrt-yes' "$FW_BIN" && grep -q 'imwrt-no' "$FW_BIN" && grep -q 'imwrt_yes_tag' "$FW_BIN" && grep -q 'imwrt_no_tag' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 IMWrt 双变体支持"; exit 1; }
           grep -q 'fwgpt adjust' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p27' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p28' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少自适应 GPT 或 p27/p28 格式化流程"; exit 1; }
+          grep -q 'fwgpt bootslot 0' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少安装后自动切回槽 A 逻辑"; exit 1; }
           grep -q 'inextos-612' "$FW_JS" && grep -q 'inextos-618' "$FW_JS" && grep -q 'imwrt-yes' "$FW_JS" && grep -q 'imwrt-no' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }
           ! grep -q 'ax1800pro-fnos' "$FW_BIN" "$FW_JS" || { echo "ERROR: fwinstaller 仍引用已删除的 fnOS 仓库"; exit 1; }
@@ -384,14 +386,14 @@ jobs:
           grep -q 'concat(rows)' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 版本卡片未展开 rows"; exit 1; }
           echo "OK: 固件安装器进度条文件已打包"
 
-          # FIT 内核实际大小不能超过 p16 12MiB
+          # 双启动 GPT 下 p16 内核槽为 64MiB（兼容旧 12MiB 打包）
           FIT=$(find build_dir -path "*linux-qualcommax_ipq60xx/linux-${KERNEL_VERSION}*" -name 'Image-uImage.itb' 2>/dev/null | head -1)
           if [ -n "$FIT" ] && [ -f "$FIT" ]; then
             SZ=$(stat -c%s "$FIT")
             echo "内核镜像 $FIT: $((SZ/1024)) KiB"
-            [ "$SZ" -le $((12*1024*1024)) ] || { echo "ERROR: 内核超过 12MiB p16 槽"; exit 1; }
+            [ "$SZ" -le $((64*1024*1024)) ] || { echo "ERROR: 内核超过 64MiB p16 槽"; exit 1; }
           else
-            echo "WARN: 未定位到 Image-uImage.itb，跳过单独的内核大小测量（factory.bin 内已按 12MiB 槽打包）"
+            echo "WARN: 未定位到 Image-uImage.itb，跳过单独的内核大小测量（factory.bin 已按 p16/p18 槽打包）"
           fi
 
       - name: Collect artifacts
@@ -440,11 +442,11 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
           - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}，FIT 12MiB 槽，保留 BTF/eBPF/KPROBES，供 DaeStudio dae CO-RE 使用）
-          - 定位：p16 内核 + p18 rootfs 过渡固件；内置「服务 → 固件安装器」，保留 GPT 分区安装能力：
+          - 定位：双启动槽 B（p17 内核 + p18 rootfs_1）过渡固件；内置「服务 → 固件安装器」，保留 GPT 分区安装能力：
             1) 按实际 eMMC 容量生成并写入兼容 GPT（p1–p27 固定，p27=3GiB；p28 自动填满剩余空间，适配 64G/128G/256G），手动重启后仍进入本固件；
             2) 选择 iNextOS 6.12/6.18 或 IMWrt WiFi-YES/WiFi-NO 并点击「刷入此版本」。每次安装先格式化 p27 和 p28：
-               - iNextOS：下载并写入 p16 内核和 p28 rootfs，p27 工作区清理，手动重启；
-               - IMWrt：下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p27/（保留 packages/），由 sysupgrade 刷 p16+p18 后自动重启；p28 保持空数据盘。
+               - iNextOS：下载并写入 p16 内核和 p28 rootfs（保留 p17 过渡内核），完成后自动把 bootconfig 切回槽 A，p27 工作区清理，手动重启；
+               - IMWrt：下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p27/（保留 packages/），切回槽 A 后由 sysupgrade 刷写并自动重启；p28 保持空数据盘。
           - 固件安装器进度条：格式化、逐文件下载、校验、解压与刷写逐步显示进度卡片，下载实时显示百分比、大小、速度与耗时，原始日志折叠保留。
           - 仅支持 iNextOS（6.12 稳定版 / 6.18 快照版）与 IMWrt（WiFi-YES / WiFi-NO）；fnOS 已停止维护并移除入口。
           - 主题：luci-theme-vantage v${PLUGIN_VANTAGE_VERSION}；无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。

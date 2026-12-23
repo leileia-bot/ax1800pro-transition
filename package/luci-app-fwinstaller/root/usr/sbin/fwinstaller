@@ -261,7 +261,7 @@ write_gpt() {
 		inextos)
 			G="$GPTDIR/inextos"
 			TEMPLATE="$G/gpt.bin"
-			SHA_TEMPLATE=6551afa271a2a321fb483903aa08e00342af65e18c3d9a4d0785b720c5c06d91
+			SHA_TEMPLATE=b11505acfd0c02c2c65e3b8b89fa0de03dea9276cbcaf910b4b1b6df86d0bc8c
 			;;
 		*) fail "未知目标: $target" ;;
 	esac
@@ -525,14 +525,23 @@ run_install() {
 	umount "$MNT" || fail "卸载 p27 失败"
 	task_finish extract 0 0 "kmod 已解压到 p27，保留 packages/（${APK_COUNT} 个 apk）"
 
+	task_add slot "切换启动槽到 A" "把 bootconfig 的 firmware 槽位设为 0（p16）"
+	set_state running "切换下次启动到 p16"
+	if [ ! -x /usr/sbin/fwgpt ] || ! /usr/sbin/fwgpt bootslot 0 >>"$LOG" 2>&1; then
+		task_set slot failed -1 0 0 0 "fwgpt bootslot 0 失败"
+		fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
+	fi
+	task_finish slot 0 0 "bootconfig 已切回槽 A（下次从 p16 启动）"
+
 	set_state running "sysupgrade 刷写并自动重启（请勿断电）"
-	task_add flash "运行 sysupgrade" "写入 p16 内核和 p18 rootfs，完成后自动重启"
+	task_add flash "运行 sysupgrade" "写入 p16 内核和 rootfs 槽，完成后自动重启"
 	say "执行 sysupgrade -n -p --no-provisioning $WORK/$SYSUM"
 	if ! sysupgrade -n -p --no-provisioning "$WORK/$SYSUM"; then
-		task_set flash failed -1 0 0 0 "sysupgrade 启动失败"
+		/usr/sbin/fwgpt bootslot 1 >>"$LOG" 2>&1 || true
+		task_set flash failed -1 0 0 0 "sysupgrade 启动失败（已尝试恢复槽 B）"
 		fail "sysupgrade 启动失败"
 	fi
-	task_finish flash 0 0 "sysupgrade 已启动，系统将刷写 p16/p18 并自动重启"
+	task_finish flash 0 0 "sysupgrade 已启动，系统将刷写 p16 与 rootfs 槽并自动重启"
 	set_state done "IMWrt ${VLABEL} 安装完成，系统正在自动刷写并重启"
 	say "===== IMWrt 安装完成，sysupgrade 将自动重启 ====="
 }
