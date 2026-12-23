@@ -1,5 +1,38 @@
+diff --git a/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c b/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
+index 37c41468..0e096cdd 100644
+--- a/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
++++ b/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
+@@ -39,6 +39,7 @@
+ #include <ubi_uboot.h>
+ #include <command.h>
+ #include <ipq_api.h>
++#include <bootconfig.h>
+ 
+ #ifdef IPQ_UBI_VOL_WRITE_SUPPORT
+ static struct ubi_device *ubi;
+@@ -521,6 +522,20 @@ int smem_bootconfig_info(void)
+ 
+ 	ret = smem_read_alloc_entry(SMEM_BOOT_DUALPARTINFO,
+ 			&qca_smem_bootconfig_info, sizeof(qca_smem_bootconfig_info_t));
++	if ((ret != 0) ||
++		((qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START) &&
++		(qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START_TRYMODE))) {
++		bootconfig_info_t bootcfg;
++
++		memset(&bootcfg, 0, sizeof(bootcfg));
++		bootcfg.part_name = BOOTCONFIG_PART_NAME;
++		bootcfg.size = sizeof(struct bootconfig_info);
++		if (read_bootconfig(&bootcfg, false, true) == 0) {
++			memcpy(&qca_smem_bootconfig_info, &bootcfg.info,
++			       sizeof(qca_smem_bootconfig_info));
++			ret = 0;
++		}
++	}
+ 	if ((ret != 0) ||
+ 		((qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START) &&
+ 		(qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START_TRYMODE)))
 diff --git a/u-boot-2016/board/qca/arm/common/failsafe.c b/u-boot-2016/board/qca/arm/common/failsafe.c
-index 97e8cddc..e6ac10ba 100644
+index 97e8cddc..41b5848d 100644
 --- a/u-boot-2016/board/qca/arm/common/failsafe.c
 +++ b/u-boot-2016/board/qca/arm/common/failsafe.c
 @@ -76,6 +76,20 @@ static struct jdc_fw_entry {
@@ -329,12 +362,13 @@ index 97e8cddc..e6ac10ba 100644
  		break;
  	case FW_TYPE_UBI:
  		RETURN_IF_NAND_FLASH_NOT_FOUND;
-@@ -718,7 +913,7 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+@@ -717,8 +912,7 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+ 		ADD_CMD_TO_LIST("flasherase rootfs_data");
  #endif
  
- 	if (validate_bootconfig())
+-	if (validate_bootconfig())
 -		ADD_CMD_TO_LIST("bootconfig set firmware 0");
-+		ADD_CMD_TO_LIST("bootconfig set firmware %d", failsafe_target_slot ? 1 : 0);
++	ADD_CMD_TO_LIST("bootconfig set firmware %d", failsafe_target_slot ? 1 : 0);
  
  	return failsafe_run_command_list();
  }
@@ -532,7 +566,7 @@ index aeeade5f..f8dd7297 100644
  
  <body onload="appInit('sysinfo')" data-page="sysinfo">
 diff --git a/u-boot-2016/failsafe/modules/misc.c b/u-boot-2016/failsafe/modules/misc.c
-index 059c675d..33eae68d 100644
+index 059c675d..cfbd289b 100644
 --- a/u-boot-2016/failsafe/modules/misc.c
 +++ b/u-boot-2016/failsafe/modules/misc.c
 @@ -26,6 +26,7 @@
@@ -543,7 +577,7 @@ index 059c675d..33eae68d 100644
  #include <ipq_api.h>
  
  #include "../fs.h"
-@@ -214,6 +215,72 @@ static void reboot_handler(enum httpd_uri_handler_status status,
+@@ -214,6 +215,66 @@ static void reboot_handler(enum httpd_uri_handler_status status,
  	}
  }
  
@@ -580,12 +614,6 @@ index 059c675d..33eae68d 100644
 +		}
 +
 +		slot = slot_value->data[0] - '0';
-+		if (get_bootconfig("rootfs") < 0 || get_bootconfig("0:HLOS") < 0) {
-+			snprintf(buf, sizeof(buf),
-+				"{\"status\":\"fail\",\"info\":{\"type\":\"bootconfig_unavailable\"}}");
-+			bootslot_send_json(response, 500, buf);
-+			return;
-+		}
 +		if (set_bootconfig("firmware", slot)) {
 +			snprintf(buf, sizeof(buf),
 +				"{\"status\":\"fail\",\"info\":{\"type\":\"bootconfig_write_failed\"}}");
@@ -616,7 +644,7 @@ index 059c675d..33eae68d 100644
  static void style_handler(enum httpd_uri_handler_status status,
          struct httpd_request *request,
          struct httpd_response *response)
-@@ -222,6 +289,14 @@ static void style_handler(enum httpd_uri_handler_status status,
+@@ -222,6 +283,14 @@ static void style_handler(enum httpd_uri_handler_status status,
  		output_plain_file(response, "style.css");
  }
  
@@ -631,7 +659,7 @@ index 059c675d..33eae68d 100644
  static void js_handler(enum httpd_uri_handler_status status,
          struct httpd_request *request,
          struct httpd_response *response)
-@@ -274,6 +349,7 @@ void upload_html_handler(enum httpd_uri_handler_status status,
+@@ -274,6 +343,7 @@ void upload_html_handler(enum httpd_uri_handler_status status,
  		"	<title></title>"
  		"	<link rel='stylesheet' href='/style.css'>"
  		"	<script src='/main.js'></script>"
@@ -639,7 +667,7 @@ index 059c675d..33eae68d 100644
  		"</head>"
  		"<body onload='appInit(\"%s\")' data-page='%s'></body>"
  		"</html>", page_name, page_name);
-@@ -319,8 +395,10 @@ void html_register_uri_handlers(struct httpd_instance *inst)
+@@ -319,8 +389,10 @@ void html_register_uri_handlers(struct httpd_instance *inst)
  void misc_register_uri_handlers(struct httpd_instance *inst)
  {
      httpd_register_uri_handler(inst, "/main.js", &js_handler, NULL);
@@ -690,3 +718,95 @@ index c2fcce29..778aa961 100644
  bool httpd_is_running(void);
  void print_eth_init_halt_skip_hint(int init);
  int boot_from_mem(ulong data_addr);
+diff --git a/u-boot-2016/lib/bootconfig.c b/u-boot-2016/lib/bootconfig.c
+index 0e6e56a5..e314996b 100644
+--- a/u-boot-2016/lib/bootconfig.c
++++ b/u-boot-2016/lib/bootconfig.c
+@@ -345,6 +345,31 @@ int get_bootconfig(const char *part_name)
+ 	return -ENOENT;
+ }
+ 
++static int add_bootconfig_entry(bootconfig_info_t *bootcfg,
++				const char *name, uint32_t value)
++{
++	struct bootconfig_part_entry *entry;
++	int idx;
++
++	for (idx = 0; idx < bootcfg->info.numaltpart && idx < NUM_ALT_PARTITION; idx++) {
++		if (strncmp(bootcfg->info.per_part_entry[idx].name, name,
++			    ALT_PART_NAME_LENGTH) == 0) {
++			bootcfg->info.per_part_entry[idx].primaryboot = value;
++			return 0;
++		}
++	}
++
++	if (bootcfg->info.numaltpart >= NUM_ALT_PARTITION)
++		return -ENOSPC;
++
++	idx = bootcfg->info.numaltpart++;
++	entry = &bootcfg->info.per_part_entry[idx];
++	memset(entry, 0, sizeof(*entry));
++	strncpy(entry->name, name, ALT_PART_NAME_LENGTH - 1);
++	entry->primaryboot = value;
++	return 1;
++}
++
+ /**
+  * set_bootconfig - Set primaryboot value for partition(s)
+  */
+@@ -360,8 +385,24 @@ int set_bootconfig(const char *name, uint32_t value)
+ 	}
+ 
+ 	ret = read_bootconfig_and_write_back_if_needed(&bootcfg);
+-	if (ret)
++	if (ret == -ENOENT && get_bootconfig_part_offset(BOOTCONFIG_PART_NAME) < 0)
+ 		return ret;
++	if (ret) {
++		int offset = get_bootconfig_part_offset(BOOTCONFIG_PART_NAME);
++
++		if (offset < 0)
++			return ret;
++		memset(&bootcfg, 0, sizeof(bootcfg));
++		bootcfg.part_name = BOOTCONFIG_PART_NAME;
++		bootcfg.size = sizeof(struct bootconfig_info);
++		bootcfg.offset = offset;
++		bootcfg.info.magic_start = BOOTCONFIG_MAGIC_START;
++		bootcfg.info.age = 0;
++		bootcfg.info.numaltpart = 0;
++		bootcfg.info.magic_end = BOOTCONFIG_MAGIC_END;
++		modified = 1;
++		printf("BOOTCONFIG unavailable, initializing default entries\n");
++	}
+ 
+ 	if (strcmp(name, "all") == 0) {
+ 		/* Handle "all" special case */
+@@ -384,10 +425,13 @@ int set_bootconfig(const char *name, uint32_t value)
+ 			, "0:BTFW"
+ #endif
+ 		};
+-		for (idx = 0; idx < bootcfg.info.numaltpart && idx < NUM_ALT_PARTITION; idx++) {
+-			for (int j = 0; j < ARRAY_SIZE(fw_parts); j++) {
++		for (int j = 0; j < ARRAY_SIZE(fw_parts); j++) {
++			int found = 0;
++
++			for (idx = 0; idx < bootcfg.info.numaltpart && idx < NUM_ALT_PARTITION; idx++) {
+ 				if (strncmp(bootcfg.info.per_part_entry[idx].name, fw_parts[j],
+ 						ALT_PART_NAME_LENGTH) == 0) {
++					found = 1;
+ 					if (bootcfg.info.per_part_entry[idx].primaryboot != value) {
+ 						bootcfg.info.per_part_entry[idx].primaryboot = value;
+ 						modified++;
+@@ -398,6 +442,13 @@ int set_bootconfig(const char *name, uint32_t value)
+ 					break;
+ 				}
+ 			}
++			if (!found) {
++				ret = add_bootconfig_entry(&bootcfg, fw_parts[j], value);
++				if (ret < 0)
++					return ret;
++				modified++;
++				printf("Added %s with value %u\n", fw_parts[j], value);
++			}
+ 		}
+ 		if (modified == 0)
+ 			printf("All firmware partitions already have value %u, no change\n", value);

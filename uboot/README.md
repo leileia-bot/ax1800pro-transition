@@ -8,6 +8,7 @@
 固件刷写页新增“U-Boot 双启动”卡片：
 
 - 显示当前启动槽，可在槽 A（p16）与槽 B（p17）之间切换；接口为 `GET/POST /bootslot`，写入 `bootconfig set firmware 0/1`。
+- BOOTCONFIG 损坏、缺失或缺少 `0:HLOS`/`rootfs`/`0:WIFIFW` 条目时，切槽或刷写固件会自动重建默认 bootconfig 并同步主/备分区；若 SBL 未把有效配置加载到 SMEM，`bootipq` 会回退读取 eMMC BOOTCONFIG。
 - 上传 firmware 时可选刷写目标：
   - 槽 A：写 `0:HLOS` + `rootfs`，绑定 `bootconfig set firmware 0`；
   - 槽 B：写 `0:HLOS_1` + `rootfs_1`，绑定 `bootconfig set firmware 1`。

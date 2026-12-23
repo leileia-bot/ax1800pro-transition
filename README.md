@@ -73,7 +73,7 @@
 #### 场景 A：首次刷入或从原厂/其他系统切换
 
 1. 在新 U-Boot Web failsafe 的 **固件升级**页选择刷写目标槽为 **槽 B（p17）**。
-2. 上传 `transition-ax1800pro-factory.bin`，等待刷写完成。U-Boot 会写入 p17 内核和 p18（`rootfs_1`）过渡 rootfs，并把 `bootconfig` 的 firmware 槽位设为槽 B（`rootfs=1`），下次启动从 p17 引导。
+2. 上传 `transition-ax1800pro-factory.bin`，等待刷写完成。U-Boot 会写入 p17 内核和 p18（`rootfs_1`）过渡 rootfs，并把 `bootconfig` 的 firmware 槽位设为槽 B（`rootfs=1`），下次启动从 p17 引导；若原 BOOTCONFIG 损坏或缺失，刷写时会自动重建默认条目并同步主/备分区。
 3. 重启（或页面提示重启），设备应进入过渡固件。浏览器打开 `http://192.168.1.1`，默认用户 `root`、空密码。
 4. 首次进入过渡固件后，确认系统正常运行、eMMC 分区表为双启动布局。U-Boot 已同时写入主/备 GPT；进入过渡固件后可再通过安装器核对或重刷 GPT，但不要使用旧版布局模板覆盖新 GPT。
 
