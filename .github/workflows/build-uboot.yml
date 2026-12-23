@@ -1,0 +1,150 @@
+name: build-uboot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'uboot/**'
+      - '.github/workflows/build-uboot.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  UBOOT_REPO: https://github.com/chenxin527/uboot-qsdk12.5-build.git
+  UBOOT_COMMIT: 9ce315735ac88fd0a7c7697bc527a8616ed0a972
+  PLATFORM: ipq60xx
+  DEVICE: jdcloud_re-ss-01
+  TARGET_SIZE: 655360
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare host
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bc ca-certificates curl device-tree-compiler git npm patch perl unzip zip
+          npm install -g --silent html-minifier-terser clean-css-cli terser
+          perl -MIO::Compress::Gzip -e 1
+          command -v dtc terser html-minifier-terser cleancss
+          TS=$(TZ=Asia/Shanghai date +%Y%m%d-%H%M%S)
+          echo "BUILD_TS=$TS" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=uboot-ax1800pro-dualboot-$TS" >> "$GITHUB_ENV"
+
+      - name: Fetch pinned U-Boot and apply patch
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/uboot-src
+          git init -q /tmp/uboot-src
+          git -C /tmp/uboot-src remote add origin "${UBOOT_REPO}"
+          git -C /tmp/uboot-src fetch --depth 1 origin "${UBOOT_COMMIT}"
+          git -C /tmp/uboot-src checkout -q FETCH_HEAD
+          cd /tmp/uboot-src
+          patch -p1 --batch < "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch"
+          grep -q 'failsafe_target_slot' u-boot-2016/board/qca/arm/common/failsafe.c
+          grep -q 'failsafe_target_slot' u-boot-2016/failsafe/modules/upgrade.c
+          grep -q '/bootslot' u-boot-2016/failsafe/modules/misc.c
+          test -f u-boot-2016/failsafe/fsdata/bootslot.js
+          node --check u-boot-2016/failsafe/fsdata/bootslot.js
+          echo "U-Boot base: ${UBOOT_COMMIT}"
+          echo "patched files:";git status --short
+
+      - name: Build ipq60xx jdcloud_re-ss-01
+        run: |
+          set -euo pipefail
+          cd /tmp/uboot-src
+          ./build.sh build "${DEVICE}" 2>&1 | tee /tmp/uboot-build.log
+          if grep -Eq '编译失败|失败: [1-9]' /tmp/uboot-build.log; then
+            echo "ERROR: build script reported failure"; tail -80 /tmp/uboot-build.log; exit 1
+          fi
+          BIN=$(find bin -type f -name "uboot-${PLATFORM}-${DEVICE}-*.bin" -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
+          [ -n "$BIN" ] && [ -f "$BIN" ] || { echo "ERROR: no output binary"; find bin -maxdepth 3 -type f; exit 1; }
+          SIZE=$(stat -c%s "$BIN")
+          [ "$SIZE" -eq "${TARGET_SIZE}" ] || { echo "ERROR: final size $SIZE != ${TARGET_SIZE}"; exit 1; }
+          ORIG=$(grep -oP '填充文件: \K[0-9]+' /tmp/uboot-build.log | tail -1 || true)
+          if [ -z "$ORIG" ]; then
+            echo "ERROR: cannot determine unpadded size"; tail -40 /tmp/uboot-build.log; exit 1
+          fi
+          echo "Unpadded size: ${ORIG} bytes; free: $((TARGET_SIZE - ORIG)) bytes"
+          [ "$ORIG" -lt "${TARGET_SIZE}" ] || { echo "ERROR: unpadded image overflow"; exit 1; }
+          [ $((TARGET_SIZE - ORIG)) -ge 16384 ] || { echo "ERROR: headroom < 16KiB"; exit 1; }
+          grep -aq '/bootslot.js' "$BIN" || { echo "ERROR: bootslot.js missing from image"; exit 1; }
+          grep -aq '/bootslot' "$BIN" || { echo "ERROR: /bootslot endpoint missing"; exit 1; }
+          grep -aq '0:HLOS_1' "$BIN" || { echo "ERROR: slot B HLOS partition string missing"; exit 1; }
+          echo "BIN_PATH=$BIN" >> "$GITHUB_ENV"
+          echo "ORIG_SIZE=$ORIG" >> "$GITHUB_ENV"
+
+      - name: Collect artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          BIN_NAME="uboot-${PLATFORM}-${DEVICE}-dualboot-${BUILD_TS}.bin"
+          cp "${BIN_PATH}" "release/${BIN_NAME}"
+          cp "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch" release/uboot-dualboot.patch
+          {
+            echo "name=AX1800 Pro dual-boot U-Boot"
+            echo "device=${DEVICE}"
+            echo "platform=${PLATFORM}"
+            echo "upstream=${UBOOT_REPO}"
+            echo "upstream_commit=${UBOOT_COMMIT}"
+            echo "patch=uboot-dualboot.patch"
+            echo "build_time=${BUILD_TS}"
+            echo "file_size=$(stat -c%s "${BIN_PATH}")"
+            echo "unpadded_size=${ORIG_SIZE}"
+            echo "slot_a=0:HLOS + rootfs (p16)"
+            echo "slot_b=0:HLOS_1 + rootfs_1 (p17)"
+            echo "web_ui=/bootslot + firmware target slot + slot switch buttons"
+            echo "build_run=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } > release/uboot-build-info.txt
+          (cd release && sha256sum *.bin *.patch uboot-build-info.txt > sha256sums.txt)
+          ls -lh release
+          cat release/uboot-build-info.txt
+          cat release/sha256sums.txt
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: uboot-ax1800pro-dualboot-${{ github.run_id }}
+          path: release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ60xx）双启动 U-Boot（Web failsafe）
+
+          - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\`
+          - 新增 Web failsafe「U-Boot 双启动」卡片：
+            1) 显示当前启动槽，可切换槽 A（p16）/ 槽 B（p17）；
+            2) 固件刷写页可选目标槽：槽 A 写 \`0:HLOS\`+\`rootfs\` 并 \`bootconfig set firmware 0\`；槽 B 写 \`0:HLOS_1\`+\`rootfs_1\` 并 \`bootconfig set firmware 1\`；
+            3) 槽 B 自动拒绝 JDCloud 官方多分区固件，避免误切空槽。
+          - 体积：\`${ORIG_SIZE}\` 字节（未填充），槽位 \`655360\` 字节（640KiB），余量 \`$((655360 - ORIG_SIZE))\` 字节。
+          - 注意：U-Boot 用 \`bootconfig rootfs\` 选择整套槽位；要按“p17 启动 + p18 过渡 rootfs”，新 GPT 需将 p18 命名 \`rootfs_1\`、p20 命名 \`rootfs\`，并扩容 p17 ≥ 64MiB（后续 GPT 改动单独发布）。当前旧 GPT 下槽 B 校验会因 p17 仅 6MiB 而拒绝刷写，可先只使用槽 A/切换功能。
+          - 刷入 U-Boot：Web failsafe → U-Boot 页面刷入本 Release 的 \`.bin\`（同时写 APPSBL/APPSBL_1）；刷写期间勿断电。
+          - 仅适配 jdcloud_re-ss-01（IPQ60xx），非该机型勿刷。"
+          gh release create "${RELEASE_TAG}" release/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "AX1800 Pro Dual-Boot U-Boot ${BUILD_TS}" \
+            --notes "${NOTES}"
+          # 仅清理旧的 U-Boot 双启动 Release，不影响过渡固件 Release
+          gh release list --repo "${GITHUB_REPOSITORY}" --limit 100 --json tagName --jq '.[].tagName' \
+            | grep '^uboot-ax1800pro-dualboot-' | grep -v "^${RELEASE_TAG}$" | while read -r old; do
+                gh release delete "$old" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag || true
+              done

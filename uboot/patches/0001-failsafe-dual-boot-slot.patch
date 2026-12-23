@@ -1,0 +1,467 @@
+diff --git a/u-boot-2016/board/qca/arm/common/failsafe.c b/u-boot-2016/board/qca/arm/common/failsafe.c
+index 97e8cddc..2e2951fe 100644
+--- a/u-boot-2016/board/qca/arm/common/failsafe.c
++++ b/u-boot-2016/board/qca/arm/common/failsafe.c
+@@ -232,6 +232,16 @@ static void handle_run_command_failed(const char *cmd, const char *output)
+ // 帮助函数（验证相关）
+ // =============================================================================
+ 
++static const char *failsafe_hlos_part(void)
++{
++	return failsafe_target_slot ? "0:HLOS_1" : "0:HLOS";
++}
++
++static const char *failsafe_rootfs_part(void)
++{
++	return failsafe_target_slot ? "rootfs_1" : "rootfs";
++}
++
+ static int part_exists(const char *part_name, int flag)
+ {
+ 	if (smem_part_exists(part_name) || mmc_part_exists(part_name))
+@@ -481,16 +491,23 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
+     int ret = RET_SUCCESS;
+ 	size_t kernel_size, rootfs_size;
+ 
++    if (failsafe_target_slot && fw_type == FW_TYPE_JDCLOUD) {
++        handle_wrong_fw_type("FIT/Sysupgrade for slot B");
++        return RET_WRONG_FW_TYPE;
++    }
++
+     switch (fw_type) {
+     case FW_TYPE_FIT:
+ 		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
+         ret = parse_factory_firmware(data_addr, data_size);
+ 		if (ret)
+ 			break;
+-        ret = validate_file_size("firmware kernel", "0:HLOS", factory_fw_kernel_size);
++        ret = validate_file_size("firmware kernel", (char *)failsafe_hlos_part(),
++                factory_fw_kernel_size);
+         if (ret)
+             break;
+-        ret = validate_file_size("firmware rootfs", "rootfs", data_size - factory_fw_kernel_size);
++        ret = validate_file_size("firmware rootfs", (char *)failsafe_rootfs_part(),
++                data_size - factory_fw_kernel_size);
+         break;
+     case FW_TYPE_SYSUPGRADE:
+ 		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
+@@ -500,17 +517,19 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
+             handle_invalid_sysupgrade_fw();
+             return RET_WRONG_FW_TYPE;
+         }
+-        ret = validate_file_size("firmware kernel", "0:HLOS", (ulong)kernel_size);
++        ret = validate_file_size("firmware kernel", (char *)failsafe_hlos_part(),
++                (ulong)kernel_size);
+         if (ret)
+             break;
+-        ret = validate_file_size("firmware rootfs", "rootfs", (ulong)rootfs_size);
++        ret = validate_file_size("firmware rootfs", (char *)failsafe_rootfs_part(),
++                (ulong)rootfs_size);
+         break;
+     case FW_TYPE_ASUSWRT_EMMC:
+ 		RETURN_IF_MMC_FLASH_NOT_FOUND;
+-        ret = part_exists("0:HLOS", 1);
++        ret = part_exists(failsafe_hlos_part(), 1);
+         if (ret)
+             break;
+-        ret = part_exists("rootfs", 1);
++        ret = part_exists(failsafe_rootfs_part(), 1);
+         break;
+ 	case FW_TYPE_GLINET_V3:
+ 	case FW_TYPE_GLINET_V4:
+@@ -522,6 +541,11 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
+ 		break;
+     case FW_TYPE_JDCLOUD:
+ 		RETURN_IF_MMC_FLASH_NOT_FOUND;
++		if (failsafe_target_slot) {
++			handle_wrong_fw_type("FIT/Sysupgrade for slot B");
++			ret = RET_WRONG_FW_TYPE;
++			break;
++		}
+ 		for (int i = 0; i < ARRAY_SIZE(jdc_fw_entries); i++) {
+ 			ret = part_exists(jdc_fw_entries[i].part_name, 1);
+ 			if (ret)
+@@ -673,9 +697,9 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+ 	switch (fw_type) {
+ 	case FW_TYPE_FIT:
+ 		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
+-		ADD_CMD_TO_LIST("flash 0:HLOS 0x%lx 0x%lx",
++		ADD_CMD_TO_LIST("flash %s 0x%lx 0x%lx", failsafe_hlos_part(),
+ 			data_addr, factory_fw_kernel_size);
+-		ADD_CMD_TO_LIST("flash rootfs 0x%lx 0x%lx",
++		ADD_CMD_TO_LIST("flash %s 0x%lx 0x%lx", failsafe_rootfs_part(),
+ 			data_addr + factory_fw_kernel_size,
+ 			data_size - factory_fw_kernel_size);
+ 		break;
+@@ -700,8 +724,8 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+ 	case FW_TYPE_ASUSWRT_EMMC:
+ 		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
+ 		ADD_CMD_TO_LIST("untar 0x%lx 0x%lx", data_addr, data_size);
+-		ADD_CMD_TO_LIST("flash 0:HLOS $kernel_addr $kernel_size");
+-		ADD_CMD_TO_LIST("flash rootfs $rootfs_addr $rootfs_size");
++		ADD_CMD_TO_LIST("flash %s $kernel_addr $kernel_size", failsafe_hlos_part());
++		ADD_CMD_TO_LIST("flash %s $rootfs_addr $rootfs_size", failsafe_rootfs_part());
+ 		break;
+ 	case FW_TYPE_UBI:
+ 		RETURN_IF_NAND_FLASH_NOT_FOUND;
+@@ -718,7 +742,7 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+ #endif
+ 
+ 	if (validate_bootconfig())
+-		ADD_CMD_TO_LIST("bootconfig set firmware 0");
++		ADD_CMD_TO_LIST("bootconfig set firmware %d", failsafe_target_slot ? 1 : 0);
+ 
+ 	return failsafe_run_command_list();
+ }
+diff --git a/u-boot-2016/failsafe/fsdata/bootslot.js b/u-boot-2016/failsafe/fsdata/bootslot.js
+new file mode 100644
+index 00000000..69276984
+--- /dev/null
++++ b/u-boot-2016/failsafe/fsdata/bootslot.js
+@@ -0,0 +1,175 @@
++(function () {
++    'use strict';
++
++    function getPage() {
++        return (document.body && document.body.getAttribute('data-page')) || '';
++    }
++
++    function slotName(slot) {
++        return slot === 1 ? '槽 B（p17）' : '槽 A（p16）';
++    }
++
++    function setMessage(text) {
++        var el = document.getElementById('uboot-slot-msg');
++        if (el) el.textContent = text;
++    }
++
++    function refreshSlot() {
++        var current = document.getElementById('uboot-slot-current');
++        return fetch('/bootslot', { cache: 'no-store' })
++            .then(function (r) { return r.json(); })
++            .then(function (j) {
++                if (!j || j.status !== 'success') {
++                    if (current) current.textContent = '不可读（BOOTCONFIG 不可用）';
++                    return;
++                }
++                var slot = j.slot === 1 ? 1 : 0;
++                if (current) current.textContent = slotName(slot);
++                var sel = document.getElementById('uboot-target-slot');
++                if (sel && !sel.getAttribute('data-touched'))
++                    sel.value = String(slot);
++            })
++            .catch(function () {
++                if (current) current.textContent = '读取失败';
++            });
++    }
++
++    function chooseSlot(slot) {
++        if (!confirm('确认切换到 ' + slotName(slot) + ' 作为下次启动槽？\n只修改 U-Boot 启动配置，重启后生效。'))
++            return;
++
++        setMessage('正在写入启动配置...');
++        var fd = new FormData();
++        fd.append('slot', String(slot));
++        fetch('/bootslot', { method: 'POST', body: fd })
++            .then(function (r) { return r.json(); })
++            .then(function (j) {
++                if (j && j.status === 'success') {
++                    setMessage('已设置：下次从 ' + slotName(slot) + ' 启动');
++                    var current = document.getElementById('uboot-slot-current');
++                    if (current) current.textContent = slotName(slot);
++                    var sel = document.getElementById('uboot-target-slot');
++                    if (sel && !sel.getAttribute('data-touched')) sel.value = String(slot);
++                } else {
++                    setMessage('写入失败：' + ((j && j.info && j.info.type) || '未知错误'));
++                }
++            })
++            .catch(function (e) {
++                setMessage('写入失败：' + e);
++            });
++    }
++
++    function makeCard(isFirmwarePage) {
++        var wrap = document.createElement('div');
++        wrap.className = 'card-main-section';
++        wrap.id = 'uboot-slot-card';
++
++        var html = '';
++        html += '<div class="card-main-inner">';
++        html += '<h3 style="margin-top:0;">U-Boot 双启动</h3>';
++        html += '<p style="margin:8px 0;">当前启动槽：<strong id="uboot-slot-current">读取中...</strong></p>';
++        html += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;">';
++        html += '<button type="button" class="button" id="uboot-boot-0">下次从槽 A（p16）启动</button>';
++        html += '<button type="button" class="button" id="uboot-boot-1">下次从槽 B（p17）启动</button>';
++        html += '</div>';
++
++        if (isFirmwarePage) {
++            html += '<p style="margin:10px 0 4px;">刷写目标：</p>';
++            html += '<select id="uboot-target-slot" style="padding:8px;width:100%;max-width:420px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111;">';
++            html += '<option value="0">槽 A（0:HLOS / rootfs，p16 内核）</option>';
++            html += '<option value="1">槽 B（0:HLOS_1 / rootfs_1，p17 内核）</option>';
++            html += '</select>';
++            html += '<p style="margin:8px 0;font-size:13px;opacity:.85;">刷到槽 B 会写入 0:HLOS_1 和 rootfs_1，用于 p17 的过渡固件；刷写成功后该槽会自动设为下次启动项。</p>';
++        }
++
++        html += '<p id="uboot-slot-msg" style="margin:8px 0 0;font-size:13px;"></p>';
++        html += '</div>';
++        wrap.innerHTML = html;
++
++        wrap.querySelector('#uboot-boot-0').addEventListener('click', function () { chooseSlot(0); });
++        wrap.querySelector('#uboot-boot-1').addEventListener('click', function () { chooseSlot(1); });
++
++        var sel = wrap.querySelector('#uboot-target-slot');
++        if (sel) {
++            sel.addEventListener('change', function () {
++                sel.setAttribute('data-touched', '1');
++            });
++        }
++
++        return wrap;
++    }
++
++    function ensureCard() {
++        var page = getPage();
++        if (page !== 'firmware' && page !== 'sysinfo')
++            return true;
++
++        if (document.getElementById('uboot-slot-card'))
++            return true;
++
++        var mount = document.getElementById('m');
++        if (!mount)
++            return false;
++
++        var isFirmwarePage = page === 'firmware';
++        var card = makeCard(isFirmwarePage);
++        var anchor = isFirmwarePage ? document.getElementById('upload-container')
++                                    : document.getElementById('partitions_info');
++        if (anchor && anchor.parentNode)
++            anchor.parentNode.insertBefore(card, anchor);
++        else
++            mount.insertBefore(card, mount.firstChild);
++
++        return true;
++    }
++
++    function init() {
++        var page = getPage();
++        if (page !== 'firmware' && page !== 'sysinfo')
++            return;
++
++        if (!ensureCard()) {
++            setTimeout(init, 150);
++            return;
++        }
++        refreshSlot();
++    }
++
++    (function hookXHR() {
++        var proto = XMLHttpRequest.prototype;
++        if (proto.__ubootSlotHooked)
++            return;
++        proto.__ubootSlotHooked = true;
++
++        var origOpen = proto.open;
++        proto.open = function (method, url) {
++            this.__ubootSlotUrl = url;
++            return origOpen.apply(this, arguments);
++        };
++
++        var origSend = proto.send;
++        proto.send = function (body) {
++            try {
++                if (this.__ubootSlotUrl === '/upload' && body instanceof FormData) {
++                    var sel = document.getElementById('uboot-target-slot');
++                    if (sel)
++                        body.append('slot', sel.value);
++                }
++                if (this.__ubootSlotUrl === '/result' && !this.__ubootSlotHookedResult) {
++                    this.__ubootSlotHookedResult = true;
++                    this.addEventListener('load', function () {
++                        setTimeout(refreshSlot, 300);
++                    });
++                }
++            } catch (e) {
++                /* no-op */
++            }
++            return origSend.apply(this, arguments);
++        };
++    })();
++
++    if (document.readyState === 'complete')
++        setTimeout(init, 50);
++    else
++        window.addEventListener('load', function () { setTimeout(init, 50); });
++})();
+diff --git a/u-boot-2016/failsafe/fsdata/index.html b/u-boot-2016/failsafe/fsdata/index.html
+index aeeade5f..f8dd7297 100644
+--- a/u-boot-2016/failsafe/fsdata/index.html
++++ b/u-boot-2016/failsafe/fsdata/index.html
+@@ -7,6 +7,7 @@
+ 	<title></title>
+ 	<link rel="stylesheet" href="/style.css">
+ 	<script src="/main.js"></script>
++	<script src="/bootslot.js"></script>
+ </head>
+ 
+ <body onload="appInit('sysinfo')" data-page="sysinfo">
+diff --git a/u-boot-2016/failsafe/modules/misc.c b/u-boot-2016/failsafe/modules/misc.c
+index 059c675d..33eae68d 100644
+--- a/u-boot-2016/failsafe/modules/misc.c
++++ b/u-boot-2016/failsafe/modules/misc.c
+@@ -26,6 +26,7 @@
+ #include <net/tcp.h>
+ #include <net/httpd.h>
+ #include <failsafe/failsafe.h>
++#include <bootconfig.h>
+ #include <ipq_api.h>
+ 
+ #include "../fs.h"
+@@ -214,6 +215,72 @@ static void reboot_handler(enum httpd_uri_handler_status status,
+ 	}
+ }
+ 
++static void bootslot_send_json(struct httpd_response *response,
++        int code, const char *content)
++{
++	response->status = HTTP_RESP_STD;
++	response->data = content;
++	response->size = strlen(content);
++	response->info.code = code;
++	response->info.connection_close = 1;
++	response->info.content_type = "application/json";
++}
++
++static void bootslot_handler(enum httpd_uri_handler_status status,
++        struct httpd_request *request,
++        struct httpd_response *response)
++{
++	static char buf[160];
++	int slot;
++
++	if (status != HTTP_CB_NEW)
++		return;
++
++	if (request->method == HTTP_POST) {
++		struct httpd_form_value *slot_value = httpd_request_find_value(request, "slot");
++
++		if (!slot_value || !slot_value->data ||
++		    (strcmp(slot_value->data, "0") && strcmp(slot_value->data, "1"))) {
++			snprintf(buf, sizeof(buf),
++				"{\"status\":\"fail\",\"info\":{\"type\":\"invalid_slot\"}}");
++			bootslot_send_json(response, 400, buf);
++			return;
++		}
++
++		slot = slot_value->data[0] - '0';
++		if (get_bootconfig("rootfs") < 0 || get_bootconfig("0:HLOS") < 0) {
++			snprintf(buf, sizeof(buf),
++				"{\"status\":\"fail\",\"info\":{\"type\":\"bootconfig_unavailable\"}}");
++			bootslot_send_json(response, 500, buf);
++			return;
++		}
++		if (set_bootconfig("firmware", slot)) {
++			snprintf(buf, sizeof(buf),
++				"{\"status\":\"fail\",\"info\":{\"type\":\"bootconfig_write_failed\"}}");
++			bootslot_send_json(response, 500, buf);
++			return;
++		}
++
++		snprintf(buf, sizeof(buf),
++			"{\"status\":\"success\",\"slot\":%d}", slot);
++		bootslot_send_json(response, 200, buf);
++		return;
++	}
++
++	slot = get_bootconfig("rootfs");
++	if (slot < 0) {
++		snprintf(buf, sizeof(buf),
++			"{\"status\":\"fail\",\"info\":{\"type\":\"bootconfig_unavailable\"}}");
++		bootslot_send_json(response, 200, buf);
++		return;
++	}
++
++	slot = (slot == 1) ? 1 : 0;
++	snprintf(buf, sizeof(buf),
++		"{\"status\":\"success\",\"slot\":%d}", slot);
++	bootslot_send_json(response, 200, buf);
++}
++
+ static void style_handler(enum httpd_uri_handler_status status,
+         struct httpd_request *request,
+         struct httpd_response *response)
+@@ -222,6 +289,14 @@ static void style_handler(enum httpd_uri_handler_status status,
+ 		output_plain_file(response, "style.css");
+ }
+ 
++static void bootslot_js_handler(enum httpd_uri_handler_status status,
++        struct httpd_request *request,
++        struct httpd_response *response)
++{
++	if (status == HTTP_CB_NEW)
++		output_plain_file(response, "bootslot.js");
++}
++
+ static void js_handler(enum httpd_uri_handler_status status,
+         struct httpd_request *request,
+         struct httpd_response *response)
+@@ -274,6 +349,7 @@ void upload_html_handler(enum httpd_uri_handler_status status,
+ 		"	<title></title>"
+ 		"	<link rel='stylesheet' href='/style.css'>"
+ 		"	<script src='/main.js'></script>"
++		"	<script src='/bootslot.js'></script>"
+ 		"</head>"
+ 		"<body onload='appInit(\"%s\")' data-page='%s'></body>"
+ 		"</html>", page_name, page_name);
+@@ -319,8 +395,10 @@ void html_register_uri_handlers(struct httpd_instance *inst)
+ void misc_register_uri_handlers(struct httpd_instance *inst)
+ {
+     httpd_register_uri_handler(inst, "/main.js", &js_handler, NULL);
++	httpd_register_uri_handler(inst, "/bootslot.js", &bootslot_js_handler, NULL);
+ 	httpd_register_uri_handler(inst, "/style.css", &style_handler, NULL);
+ 
++	httpd_register_uri_handler(inst, "/bootslot", &bootslot_handler, NULL);
+ 	httpd_register_uri_handler(inst, "/reboot", &reboot_handler, NULL);
+ 	httpd_register_uri_handler(inst, "/version", &version_handler, NULL);
+ 
+diff --git a/u-boot-2016/failsafe/modules/upgrade.c b/u-boot-2016/failsafe/modules/upgrade.c
+index 7cee1bc1..2226f278 100644
+--- a/u-boot-2016/failsafe/modules/upgrade.c
++++ b/u-boot-2016/failsafe/modules/upgrade.c
+@@ -49,6 +49,7 @@ static const struct {
+ bool auto_action_pending;
+ const void *upload_data;
+ upgrade_type_t upgrade_type;
++int failsafe_target_slot;
+ 
+ static u32 fs_upload_id;
+ static u32 upload_data_id;
+@@ -122,6 +123,14 @@ static void upload_handler(enum httpd_uri_handler_status status,
+ 			return;
+ 		}
+ 
++		{
++			struct httpd_form_value *slot_value = httpd_request_find_value(request, "slot");
++
++			failsafe_target_slot = 0;
++			if (slot_value && slot_value->data && slot_value->data[0] == '1')
++				failsafe_target_slot = 1;
++		}
++
+ 		upload_data_id = fs_upload_id;
+ 		upload_data = form_value->data;
+ 		upload_size = form_value->size;
+diff --git a/u-boot-2016/include/failsafe/failsafe.h b/u-boot-2016/include/failsafe/failsafe.h
+index c2fcce29..778aa961 100644
+--- a/u-boot-2016/include/failsafe/failsafe.h
++++ b/u-boot-2016/include/failsafe/failsafe.h
+@@ -77,6 +77,8 @@ static inline void handle_success_led_state(void)
+ 	led_on("system_led");
+ }
+ 
++extern int failsafe_target_slot;
++
+ bool httpd_is_running(void);
+ void print_eth_init_halt_skip_hint(int init);
+ int boot_from_mem(ulong data_addr);

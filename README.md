@@ -62,4 +62,10 @@ SSH 等价操作：
 - 每月 1 日北京时间 08:00 自动构建；也可在 Actions 手动触发 `build-transition`，或推送非文档改动触发。
 - 每次构建解析最新 OpenWrt `openwrt-25.12` 与 6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 发布产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro-initramfs.itb`、`gpt-layout.txt` 及 `sha256sums.txt`。GPT 二进制不再作为固定资产发布，统一由安装器按实际容量生成。
-- 构建完成后清理旧 Release、tag 和 Actions 记录，只保留最新一条。
+- 构建完成后清理旧 Release、tag 和 Actions 记录；按发布家族分别保留最新一条（过渡固件 `transition-ax1800pro-*`、双启动 U-Boot `uboot-ax1800pro-dualboot-*`）。
+
+## 双启动 U-Boot
+
+- 源码补丁位于 `uboot/patches/0001-failsafe-dual-boot-slot.patch`，说明见 `uboot/README.md`；由 `.github/workflows/build-uboot.yml` 自动构建并发布 `uboot-ax1800pro-dualboot-*` Release。
+- Web failsafe 固件刷写页新增刷写目标槽（槽 A `0:HLOS`+`rootfs`，槽 B `0:HLOS_1`+`rootfs_1`）以及启动槽切换按钮；`/bootslot` 接口读写 `bootconfig`。
+- 槽 B 配合 GPT：p18 命名 `rootfs_1`、p20 命名 `rootfs`、p17 扩容至 64MiB，用于从 p17 启动 p18 过渡 rootfs；GPT 模板与安装器随下一轮修改同步。

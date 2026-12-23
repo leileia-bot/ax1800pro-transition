@@ -11,6 +11,10 @@ on:
       - 'README.md'
       - '*.md'
       - 'docs/**'
+      - 'uboot/**'
+      - '.github/workflows/build-uboot.yml'
+      - '.github/workflows/build.yml'
+      - 'scripts/cleanup-github.sh'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

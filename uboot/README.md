@@ -1,0 +1,48 @@
+# AX1800 Pro 双启动 U-Boot
+
+上游：`chenxin527/uboot-qsdk12.5-build`，固定提交 `9ce315735ac88fd0a7c7697bc527a8616ed0a972`。
+补丁：`patches/0001-failsafe-dual-boot-slot.patch`，由 `.github/workflows/build-uboot.yml` 自动构建并发布。
+
+## Web failsafe 增强
+
+固件刷写页新增“U-Boot 双启动”卡片：
+
+- 显示当前启动槽，可在槽 A（p16）与槽 B（p17）之间切换；接口为 `GET/POST /bootslot`，写入 `bootconfig set firmware 0/1`。
+- 上传 firmware 时可选刷写目标：
+  - 槽 A：写 `0:HLOS` + `rootfs`，绑定 `bootconfig set firmware 0`；
+  - 槽 B：写 `0:HLOS_1` + `rootfs_1`，绑定 `bootconfig set firmware 1`。
+- 槽 B 只允许 FIT/Sysupgrade 类型固件，避免 JDCloud 官方多分区固件误写槽 A 后再切到空槽 B。
+- 首页（sysinfo）也显示当前槽与切换按钮。
+- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 512.9KiB（640KiB 槽）。
+
+## 启动槽与 GPT 对应关系
+
+U-Boot `bootipq` 不是按 `0:HLOS` 的 bootconfig 值选内核，而是按 `rootfs` 的 `primaryboot` 选整套槽位：
+
+| bootconfig | 内核分区 | rootfs 参数 | 期望 GPT 名称 |
+| --- | --- | --- | --- |
+| `rootfs=0` | `0:HLOS`（p16） | `rootfsname=rootfs` + `root=PARTUUID(rootfs)` | `rootfs` |
+| `rootfs=1` | `0:HLOS_1`（p17） | `rootfsname=rootfs_1` + `root=PARTUUID(rootfs_1)` | `rootfs_1` |
+
+主线 iNextOS 内核带 `CONFIG_CMDLINE_FORCE`，固定 `root=/dev/mmcblk0p28`，所以槽 A 从 p16 启动时忽略 U-Boot 传入的 rootfs 参数；过渡固件遵循 U-Boot 的 `rootfs_1` 参数。
+
+为实现“p18 放过渡固件 rootfs、p17 启动”，新 GPT 需把 p18 命名 `rootfs_1`、p20 命名 `rootfs`（名称互换，p19+ 位置不变），并确保 p17 至少 64MiB。这样 `rootfs=1` 会启动 p17 内核并挂载 p18 的过渡 rootfs；p18 可保留约 1938MiB（p16/p17 各 64MiB 时）。GPT 模板与安装器将在后续单独更新。
+
+## 无 TTL 使用
+
+1. 按住复位进入 `http://192.168.1.1` 的 U-Boot Web failsafe。
+2. 在“固件升级”页选择刷写目标槽并上传固件；成功后自动将所选槽设为下次启动项。
+3. 切换启动槽不需要刷固件，直接点“下次从槽 A/B 启动”，重启生效。
+4. 纯 FIT（如 iNextOS `inextos-kernel.itb`，无附加 rootfs）仍可通过 Webterm 上传后执行 `flash 0:HLOS` 或 `flash 0:HLOS_1`（上传会设置 `fileaddr/filesize`）。
+
+## 本地复现构建
+
+```sh
+git clone https://github.com/chenxin527/uboot-qsdk12.5-build.git
+cd uboot-qsdk12.5-build
+git checkout 9ce315735ac88fd0a7c7697bc527a8616ed0a972
+patch -p1 < /path/to/0001-failsafe-dual-boot-slot.patch
+./build.sh build jdcloud_re-ss-01
+```
+
+需要 `device-tree-compiler`、`bc`、`zip`、`perl` 的 `IO::Compress::Gzip`，以及 `terser`、`html-minifier-terser`、`clean-css-cli` 用于前端压缩。
