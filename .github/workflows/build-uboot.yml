@@ -86,6 +86,8 @@ jobs:
           grep -aq '/bootslot.js' "$BIN" || { echo "ERROR: bootslot.js missing from image"; exit 1; }
           grep -aq '/bootslot' "$BIN" || { echo "ERROR: /bootslot endpoint missing"; exit 1; }
           grep -aq '0:HLOS_1' "$BIN" || { echo "ERROR: slot B HLOS partition string missing"; exit 1; }
+          grep -aq 'GPT: adapted to eMMC' "$BIN" || { echo "ERROR: GPT capacity adaptation log missing"; exit 1; }
+          grep -aq 'invalid_gpt' "$BIN" || { echo "ERROR: invalid GPT error handler missing"; exit 1; }
           echo "BIN_PATH=$BIN" >> "$GITHUB_ENV"
           echo "ORIG_SIZE=$ORIG" >> "$GITHUB_ENV"
 
@@ -109,6 +111,8 @@ jobs:
             echo "slot_a=0:HLOS + rootfs (p16)"
             echo "slot_b=0:HLOS_1 + rootfs_1 (p17)"
             echo "web_ui=/bootslot + firmware target slot + slot switch buttons"
+            echo "gpt=auto-adjust p28 end to actual eMMC capacity; write primary GPT (LBA0-33) + backup GPT (N-33..N-1)"
+            echo "gpt_capacity=64G / 128G / 256G adaptive"
             echo "build_run=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > release/uboot-build-info.txt
           (cd release && sha256sum *.bin *.patch uboot-build-info.txt > sha256sums.txt)
@@ -135,9 +139,11 @@ jobs:
           - 新增 Web failsafe「U-Boot 双启动」卡片：
             1) 显示当前启动槽，可切换槽 A（p16）/ 槽 B（p17）；
             2) 固件刷写页可选目标槽：槽 A 写 \`0:HLOS\`+\`rootfs\` 并 \`bootconfig set firmware 0\`；槽 B 写 \`0:HLOS_1\`+\`rootfs_1\` 并 \`bootconfig set firmware 1\`；
-            3) 槽 B 自动拒绝 JDCloud 官方多分区固件，避免误切空槽。
+            3) 槽 B 自动拒绝 JDCloud 官方多分区固件，避免误切空槽；
+            4) GPT 上传自动按本机 eMMC 实际容量适配：保持 p1–p27 不变，把 p28 结束扇区扩展到 last usable LBA，同步修正保护性 MBR，并同时写入主 GPT（LBA0–33）与盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
           - 体积：\`${ORIG_SIZE}\` 字节（未填充），槽位 \`655360\` 字节（640KiB），余量 \`$((655360 - ORIG_SIZE))\` 字节。
-          - 注意：U-Boot 用 \`bootconfig rootfs\` 选择整套槽位；要按“p17 启动 + p18 过渡 rootfs”，新 GPT 需将 p18 命名 \`rootfs_1\`、p20 命名 \`rootfs\`，并扩容 p17 ≥ 64MiB（后续 GPT 改动单独发布）。当前旧 GPT 下槽 B 校验会因 p17 仅 6MiB 而拒绝刷写，可先只使用槽 A/切换功能。
+          - 注意：上传的 GPT 必须是 p28 位于分区表第 28 项（索引 27）的 ax1800pro-transition 布局模板；U-Boot 会按实际 eMMC 容量重新计算 p28 结束扇区并补齐主/备 GPT，不再需要按容量预先准备不同文件。
+          - 槽位：槽 A = \`0:HLOS\`（p16）+ \`rootfs\`（p20）；槽 B = \`0:HLOS_1\`（p17）+ \`rootfs_1\`（p18）。
           - 刷入 U-Boot：Web failsafe → U-Boot 页面刷入本 Release 的 \`.bin\`（同时写 APPSBL/APPSBL_1）；刷写期间勿断电。
           - 仅适配 jdcloud_re-ss-01（IPQ60xx），非该机型勿刷。"
           gh release create "${RELEASE_TAG}" release/* \

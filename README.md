@@ -38,9 +38,9 @@
 ### 刷前准备
 
 1. **备份 p15 ART**：ART 含本机 WiFi 校准数据，刷机前务必先用现有系统或工具备份 p15。
-2. **确认 eMMC 容量**：GPT 的 p28 结束扇区与机器容量绑定（64G / 128G / 256G 不同），不要混用其他容量的 GPT 文件。
+2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT p28 结束扇区；只需使用 `ax1800pro-transition` 的双启动布局 GPT 模板，不要上传旧布局或其他项目的 GPT。
 3. **准备文件**（全部来自 `ax1800pro-transition`）：
-   - GPT 主表：由 `build-gpt` Release/工作流按本机容量生成（`fwgpt adjust`，256G 参考 `gpt-256g-main.bin` / `gpt-256g-backup.bin`）。
+   - GPT 模板：`gpt-inextos-template.bin`（`build-gpt` Release 中的 `gpt-256g-main.bin` 等也可作为模板，上传后由 U-Boot 按本机容量重新适配）。
    - U-Boot：`uboot-ax1800pro-dualboot-*.bin`。
    - 过渡固件：`transition-ax1800pro-factory.bin`（首次刷入）或 `transition-ax1800pro-sysupgrade.bin`（已有过渡固件升级）。
 4. **网络与断电**：电脑网线接 LAN 口；刷写 GPT、U-Boot、过渡固件期间严禁断电或拔线。
@@ -52,10 +52,10 @@
 
 1. 设备断电后按住复位键上电，保持按住直到浏览器能打开 `http://192.168.1.1` 的 **U-Boot Web failsafe**。
 2. 进入 **固件升级**页面。U-Boot 会自动识别上传文件类型：GPT 文件识别为 **Partition Table (GPT)**，不会当作普通固件写入分区。
-3. 选择与机器 eMMC 容量匹配的 **主 GPT 文件**（例如 256G 使用 `gpt-256g-main.bin`；其他容量用 `fwgpt adjust <template> <本机总扇区数> <main> <backup>` 生成）。
-4. 点击上传并等待页面显示刷写完成。U-Boot 会擦除并从 LBA 0 写入主 GPT（LBA 0–33）；不要在上传 GPT 后断电。
+3. 选择 `gpt-inextos-template.bin`（或 `gpt-*-main.bin`）。U-Boot 会读取本机 eMMC 总扇区数，按容量重新计算 p28 结束扇区并修正保护性 MBR，支持 64G / 128G / 256G 自动适配，无需预先准备对应容量的文件。
+4. 点击上传并等待页面显示刷写完成。U-Boot 会擦除并写入 **主 GPT（LBA 0–33）** 和 **盘尾备份 GPT（LBA N-33..N-1）**；不要在上传 GPT 后断电。
 5. **不要直接重启回旧系统**：保持当前步骤，继续执行第二步更新 U-Boot。若设备当前 GPT 已是目标新布局且只想重刷主表，也仍需按第二步确认 U-Boot 与槽位一致。
-6. 说明：U-Boot Web 只写主 GPT；盘尾备份 GPT 可在进入过渡固件后由安装器/后续 GPT 工具同步，或使用 `build-gpt` 的 `gpt-*-backup.bin` 按 LBA `N-33..N-1` 写入。
+6. 说明：U-Boot 上传 GPT 时已同时写入主、备 GPT，无需再手动补写盘尾备份；若之后在过渡固件里重新执行「刷入 GPT」，`fwinstaller` 也会再次按本机容量生成并写入主/备 GPT。
 
 ### 第二步：更新双启动 U-Boot
 
@@ -75,7 +75,7 @@
 1. 在新 U-Boot Web failsafe 的 **固件升级**页选择刷写目标槽为 **槽 B（p17）**。
 2. 上传 `transition-ax1800pro-factory.bin`，等待刷写完成。U-Boot 会写入 p17 内核和 p18（`rootfs_1`）过渡 rootfs，并把 `bootconfig` 的 firmware 槽位设为槽 B（`rootfs=1`），下次启动从 p17 引导。
 3. 重启（或页面提示重启），设备应进入过渡固件。浏览器打开 `http://192.168.1.1`，默认用户 `root`、空密码。
-4. 首次进入过渡固件后，确认系统正常运行、eMMC 分区表为双启动布局。U-Boot Web 只写主 GPT；如需要同步盘尾备份 GPT，按当前过渡固件版本的 GPT 同步方式处理（不要使用旧版布局模板覆盖新 GPT）。
+4. 首次进入过渡固件后，确认系统正常运行、eMMC 分区表为双启动布局。U-Boot 已同时写入主/备 GPT；进入过渡固件后可再通过安装器核对或重刷 GPT，但不要使用旧版布局模板覆盖新 GPT。
 
 
 #### 场景 B：已有过渡固件，仅升级过渡固件
@@ -105,7 +105,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 - 入口选择 **IMWrt WiFi-YES** 或 **IMWrt WiFi-NO**，安装器会自动取 `ax1800pro-IMWrt` 对应变体的最新时间戳 Release。
 - 安装器先格式化 p27 和 p28，再下载 sysupgrade 与同批 `kmod-*.zip`，解压 kmod 到 `/mnt/mmcblk0p27/` 根目录（保留 `packages/`，供开机后的 `file:///mnt/mmcblk0p27/packages/packages.adb` 本地离线源使用）。
-- 由 `sysupgrade -n -p --no-provisioning` 写入 p16 内核和 p18 rootfs，并**自动重启**；p28 保持为空 ext4 数据盘，开机自动挂载到 `/mnt/mmcblk0p28`。
+- 安装器先执行 `fwgpt bootslot 0` 把启动槽切回槽 A，再由 `sysupgrade -n -p --no-provisioning` 写入 p16 内核与 `rootfs` 槽（双启动布局下为 p20），并**自动重启**；p28 保持为空 ext4 数据盘，开机自动挂载到 `/mnt/mmcblk0p28`。
 - 变体差异、首次使用配置、kmod 离线源和构建细节见 [`ax1800pro-IMWrt`](https://github.com/leileia-bot/ax1800pro-IMWrt) 仓库 README。
 
 ## SSH 等价操作（过渡固件内）
@@ -123,7 +123,8 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 - 源码补丁位于 `uboot/patches/0001-failsafe-dual-boot-slot.patch`，说明见 `uboot/README.md`；由 `.github/workflows/build-uboot.yml` 自动构建并发布 `uboot-ax1800pro-dualboot-*` Release，**无定时任务**。
 - Web failsafe 固件刷写页新增刷写目标槽（槽 A `0:HLOS`+`rootfs`，槽 B `0:HLOS_1`+`rootfs_1`）以及启动槽切换按钮；`/bootslot` 接口读写 `bootconfig`。
-- 槽 B 配合 GPT：p18 命名 `rootfs_1`、p20 命名 `rootfs`、p17 扩容至 64MiB，用于从 p17 启动 p18 过渡 rootfs；GPT 模板与安装器随下一轮修改同步。
+- Web failsafe 上传 GPT 时自动按本机 eMMC 容量调整 p28 结束扇区、修正保护性 MBR，并同时写入主 GPT（LBA0–33）和盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
+- 槽 B 配合 GPT：p18 命名 `rootfs_1`、p20 命名 `rootfs`、p16/p17 各扩容至 64MiB，用于从 p17 启动 p18 过渡 rootfs；GPT 模板与安装器已同步到双启动布局。
 - 过渡安装器安装 iNextOS 时只写 p16+p28、保留 p17 过渡内核，完成后用 `fwgpt bootslot 0` 自动切回槽 A；因此从 p17 过渡固件安装完 iNextOS 重启即进入 p16，无需再次进 U-Boot 切槽（需使用重新构建后的过渡固件，当前已发布过渡固件仍是旧版）。
 
 ## 过渡固件说明
@@ -140,4 +141,4 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - `.github/workflows/build-gpt.yml` 单独构建 GPT 模板与 `fwgpt` 工具，触发条件为手动 `workflow_dispatch` 或 `repartition/gpt/**`、`package/fwgpt/**`、校验脚本变更；**没有定时任务，不参与每月 1 日自动构建**。
 - 产物发布在 `gpt-ax1800pro-*` Release：GPT 模板 `gpt-inextos-template.bin`、布局说明 `gpt-layout.txt`、`fwgpt`（Linux x86_64 测试/生成用）、`fwgpt.c`、`gpt-validate.txt`、`build-info.txt`、`sha256sums.txt`。
 - 工作流内本地校验：在 64G/128G/256G 测试扇区数上运行 `fwgpt adjust`，校验主/备份 GPT 头部 CRC、条目 CRC、p1–p27 不变及 p28 结束边界；并运行 `bootslot` 回归测试。
-- 实际设备上仍由过渡固件安装器调用 `fwgpt adjust` 按真实 eMMC 容量生成并写入 GPT，不依赖固定容量的 GPT 二进制。
+- 实际设备上由过渡固件安装器调用 `fwgpt adjust`，或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制。
