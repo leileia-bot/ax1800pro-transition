@@ -27,45 +27,77 @@
 
 ## 统一刷机流程
 
-### 目标系统一览
+适用于 **首次刷入、从原厂/旧布局切换、或更新双启动环境**。顺序固定为：
 
-| 系统 | 变体 / 仓库 | 说明 |
-| --- | --- | --- |
-| iNextOS | 6.12 稳定版：`ax1800pro-iNextOS` | OpenWrt 25.12 + 6.12 |
-| iNextOS | 6.18 快照版：`ax1800pro-iNextOS-edge` | OpenWrt master + 6.18，每周一自动构建 |
-| iNextOS | 主线测试版：`ax1800pro-iNextOS-mainline` | 独立主线内核资产，实验性质；刷写仍以本仓库流程为准 |
-| IMWrt | WiFi-YES / WiFi-NO：`ax1800pro-IMWrt` | 见下方「IMWrt 单独说明」 |
+> 注：当前线上已发布的过渡固件与 GPT 模板仍是旧布局；以下完整顺序对应新版双启动 GPT/过渡固件发布后的刷机流程。旧包请勿先写新 GPT，需等 `build-gpt` 与 `build-transition` 的新版产物一起发布后再按此执行。
+
+> **1. 刷 GPT 分区 → 2. 更新双启动 U-Boot → 3. 刷入过渡固件 → 4. 在过渡固件中安装目标系统**
+
+常规只升级过渡固件或目标系统时，不需要重复第 1、2 步。
 
 ### 刷前准备
 
-- 备份 p15 ART 和 eMMC 重要数据。
-- 写入 GPT 会改变 p27/p28 边界，p27/p28 原有数据会在安装目标系统时被清空。
-- 电脑能访问 GitHub（过渡固件安装器需要下载目标系统 Release）。
+1. **备份 p15 ART**：ART 含本机 WiFi 校准数据，刷机前务必先用现有系统或工具备份 p15。
+2. **确认 eMMC 容量**：GPT 的 p28 结束扇区与机器容量绑定（64G / 128G / 256G 不同），不要混用其他容量的 GPT 文件。
+3. **准备文件**（全部来自 `ax1800pro-transition`）：
+   - GPT 主表：由 `build-gpt` Release/工作流按本机容量生成（`fwgpt adjust`，256G 参考 `gpt-256g-main.bin` / `gpt-256g-backup.bin`）。
+   - U-Boot：`uboot-ax1800pro-dualboot-*.bin`。
+   - 过渡固件：`transition-ax1800pro-factory.bin`（首次刷入）或 `transition-ax1800pro-sysupgrade.bin`（已有过渡固件升级）。
+4. **网络与断电**：电脑网线接 LAN 口；刷写 GPT、U-Boot、过渡固件期间严禁断电或拔线。
+5. 写入新 GPT 会改变 p27/p28 边界，p27/p28 原有数据会在后续安装目标系统时被清空。
 
-### 刷入过渡固件
+### 第一步：先刷 GPT 分区
 
-| 场景 | 文件 |
-| --- | --- |
-| 首次刷入或从其他系统切回 | U-Boot Web 刷 `transition-ax1800pro-factory.bin` |
-| 已有过渡固件升级 | 刷 `transition-ax1800pro-sysupgrade.bin` |
+双启动 U-Boot 和过渡安装器都依赖新 GPT 的分区名（p18 `rootfs_1`、p20 `rootfs`，p16/p17 各扩容到 64MiB）。所以先写 GPT，再写 U-Boot 和过渡固件。
 
-管理地址：`http://192.168.1.1`，默认用户 `root`，空密码。
+1. 设备断电后按住复位键上电，保持按住直到浏览器能打开 `http://192.168.1.1` 的 **U-Boot Web failsafe**。
+2. 进入 **固件升级**页面。U-Boot 会自动识别上传文件类型：GPT 文件识别为 **Partition Table (GPT)**，不会当作普通固件写入分区。
+3. 选择与机器 eMMC 容量匹配的 **主 GPT 文件**（例如 256G 使用 `gpt-256g-main.bin`；其他容量用 `fwgpt adjust <template> <本机总扇区数> <main> <backup>` 生成）。
+4. 点击上传并等待页面显示刷写完成。U-Boot 会擦除并从 LBA 0 写入主 GPT（LBA 0–33）；不要在上传 GPT 后断电。
+5. **不要直接重启回旧系统**：保持当前步骤，继续执行第二步更新 U-Boot。若设备当前 GPT 已是目标新布局且只想重刷主表，也仍需按第二步确认 U-Boot 与槽位一致。
+6. 说明：U-Boot Web 只写主 GPT；盘尾备份 GPT 可在进入过渡固件后由安装器/后续 GPT 工具同步，或使用 `build-gpt` 的 `gpt-*-backup.bin` 按 LBA `N-33..N-1` 写入。
 
-### 安装 iNextOS（6.12 / 6.18）
+### 第二步：更新双启动 U-Boot
 
-开机进入 **服务 → 固件安装器**，按两阶段流程操作：
+1. 仍在 `http://192.168.1.1` 的 U-Boot Web failsafe 页面，进入 **U-Boot 升级/固件升级**入口（具体按钮以当前 U-Boot 页面为准）。
+2. 选择 `build-uboot` Release 的 `uboot-ax1800pro-dualboot-*.bin` 上传并刷写。U-Boot 会同时更新 `0:APPSBL` 与 `0:APPSBL_1` 两份引导，确保双启动槽一致。
+3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位进入新 U-Boot Web failsafe。
+4. 验证新 U-Boot：
+   - 首页/固件页应出现「U-Boot 双启动」卡片，显示当前启动槽和切换按钮；
+   - 固件升级页出现刷写目标槽选择（槽 A / 槽 B）；
+   - 若看不到卡片，说明刷入的不是 `uboot-ax1800pro-dualboot-*` 或仍运行旧 U-Boot，重新确认文件后重刷。
+5. 此时按新 GPT 的槽位定义：**槽 A = `0:HLOS`（p16）+ `rootfs`（p20）；槽 B = `0:HLOS_1`（p17）+ `rootfs_1`（p18）**。过渡固件放槽 B；iNextOS 使用槽 A 的 p16 内核，其内核命令行固定 `root=/dev/mmcblk0p28`，根文件系统始终是 p28。
 
-1. 点击 **「1. 刷入 GPT（iNextOS / IMWrt 共用）」**，由 `fwgpt adjust` 按实际 eMMC 容量生成并写入主 GPT 和盘尾备份 GPT（p1–p27 固定，p27 固定 3GiB，p28 自动填满剩余空间，64G/128G/256G 自适应）。
-2. 手动重启（**服务 → 重启**），设备仍从 p16+p18 进入过渡固件。
-3. 回到 **服务 → 固件安装器**，选择 **iNextOS**（6.12 稳定版或 6.18 快照版），点击 **「2. 刷入此版本」**。安装器会先格式化 p27 和 p28，再自动下载对应仓库最新 Release、校验 SHA256，刷入 p16 内核和 p28 rootfs；p27 仅作下载暂存，完成后清理并卸载。
-4. 刷写期间不要断电；完成后按页面提示手动重启进入 iNextOS。
+### 第三步：刷入过渡固件
 
-页面会显示分区格式化、下载、SHA256 校验、解压和写盘的分步进度与实时速度；原始日志在页面底部折叠显示。
+#### 场景 A：首次刷入或从原厂/其他系统切换
 
-### 统一刷写注意事项（双启动 U-Boot）
+1. 在新 U-Boot Web failsafe 的 **固件升级**页选择刷写目标槽为 **槽 B（p17）**。
+2. 上传 `transition-ax1800pro-factory.bin`，等待刷写完成。U-Boot 会写入 p17 内核和 p18（`rootfs_1`）过渡 rootfs，并把 `bootconfig` 的 firmware 槽位设为槽 B（`rootfs=1`），下次启动从 p17 引导。
+3. 重启（或页面提示重启），设备应进入过渡固件。浏览器打开 `http://192.168.1.1`，默认用户 `root`、空密码。
+4. 首次进入过渡固件后，确认系统正常运行、eMMC 分区表为双启动布局。U-Boot Web 只写主 GPT；如需要同步盘尾备份 GPT，按当前过渡固件版本的 GPT 同步方式处理（不要使用旧版布局模板覆盖新 GPT）。
 
-- 双启动 U-Boot 的 Web failsafe 固件页可选择刷写目标槽：槽 A 写 `0:HLOS`+`rootfs`（p16），槽 B 写 `0:HLOS_1`+`rootfs_1`（p17）；详细说明见 [`uboot/README.md`](uboot/README.md)。
-- 当前线上过渡固件和 GPT 模板仍是旧布局；新版双启动 GPT（p16/p17 扩容、p18/p20 命名互换）和过渡安装器自动切槽（安装 iNextOS 后只写 p16+p28、保留 p17 过渡内核并切回槽 A）需一起重新构建发布后，槽 B 流程才完整可用。
+
+#### 场景 B：已有过渡固件，仅升级过渡固件
+
+1. 在过渡固件 Web 的 **系统 → 备份/升级**（或对应升级页面）上传 `transition-ax1800pro-sysupgrade.bin`，不要勾选保留配置（跨大版本建议干净升级）。
+2. 升级会自动重启回到过渡固件；无需重刷 GPT 和 U-Boot。
+3. 如果升级后 U-Boot 槽位仍指向槽 A/旧槽，进入 U-Boot Web failsafe 点击「下次从槽 B 启动」后重启（或确认过渡固件所在槽与目标槽一致）。
+
+#### 场景 C：从过渡固件进入目标系统
+
+过渡固件启动并联网后，进入 **服务 → 固件安装器**：
+
+1. 若尚未写入/确认 GPT，先点击 **「1. 刷入 GPT（iNextOS / IMWrt 共用）」**，按实际 eMMC 容量生成并写入主/备 GPT；完成后手动重启回过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
+2. iNextOS：选择 **iNextOS 6.12 稳定版** 或 **6.18 快照版**，点击 **「2. 刷入此版本」**。安装器会格式化 p27/p28，下载并校验对应仓库最新 Release，写入 p16 内核和 p28 rootfs，**保留 p17 过渡内核**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS，不需要再进 U-Boot 切槽。
+3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「2. 刷入此版本」**；见下一节「IMWrt 单独说明」。
+4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS 安装后手动重启；IMWrt 由 sysupgrade 自动重启。
+
+### 刷机后检查
+
+- 重启进入 iNextOS 后：确认 p28 根文件系统已自动扩容；p27 挂载到 `/downloads`；WiFi/网络接口正常。
+- 重启进入 IMWrt 后：确认 p27 挂载为离线 kmod 源、p28 挂载为数据盘。
+- 若无法启动：按住复位进 U-Boot Web failsafe，查看当前启动槽并切回槽 B 进入过渡固件重新安装；不要反复插拔电源。
 
 ## IMWrt 单独说明
 
