@@ -129,11 +129,11 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 ## 过渡固件说明
 
-- 基于 OpenWrt `openwrt-25.12` 最新 6.12 内核与亚瑟 DTS，保留 BTF/eBPF/KPROBES。
+- 基于 OpenWrt `openwrt-25.12` 固定提交 `97babd92`（Linux 6.12.120）与亚瑟 DTS，保留 BTF/eBPF/KPROBES。
 - 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite。
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
 - 每次安装目标系统前都会先格式化 p27 和 p28；支持 iNextOS 6.12 稳定版、iNextOS 6.18 快照版、IMWrt WiFi-YES / WiFi-NO。
-- `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本信息写入 `build-versions.txt` 和 Release 说明。
+- `build-transition` 每月 1 日北京时间 08:00 自动重编过渡固件：OpenWrt 源码固定为 `openwrt-25.12` 提交 `97babd92`（Linux 6.12.120），仅通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro-initramfs.itb`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
 
 ## GPT 分区工作流
