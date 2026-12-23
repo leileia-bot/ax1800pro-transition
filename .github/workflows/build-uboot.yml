@@ -67,7 +67,7 @@ jobs:
         run: |
           set -euo pipefail
           cd /tmp/uboot-src
-          ./build.sh build "${DEVICE}" 2>&1 | tee /tmp/uboot-build.log
+          GITHUB_WORKSPACE=/tmp/uboot-src ./build.sh build "${DEVICE}" 2>&1 | tee /tmp/uboot-build.log
           if grep -Eq '编译失败|失败: [1-9]' /tmp/uboot-build.log; then
             echo "ERROR: build script reported failure"; tail -80 /tmp/uboot-build.log; exit 1
           fi
