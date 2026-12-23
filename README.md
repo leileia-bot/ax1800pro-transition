@@ -40,7 +40,7 @@
 1. **备份 p15 ART**：ART 含本机 WiFi 校准数据，刷机前务必先用现有系统或工具备份 p15。
 2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT p28 结束扇区；只需使用 `ax1800pro-transition` 的双启动布局 GPT 模板，不要上传旧布局或其他项目的 GPT。
 3. **准备文件**（全部来自 `ax1800pro-transition`）：
-   - GPT 模板：`gpt-inextos-template.bin`（`build-gpt` Release 中的 `gpt-256g-main.bin` 等也可作为模板，上传后由 U-Boot 按本机容量重新适配）。
+   - GPT 模板：`gpt-inextos-template.bin`（上传后由 U-Boot 或过渡固件安装器按本机容量自动生成主/备 GPT，不发布固定容量成品）。
    - U-Boot：`uboot-ax1800pro-dualboot-*.bin`。
    - 过渡固件：`transition-ax1800pro-factory.bin`（首次刷入）或 `transition-ax1800pro-sysupgrade.bin`（已有过渡固件升级）。
 4. **网络与断电**：电脑网线接 LAN 口；刷写 GPT、U-Boot、过渡固件期间严禁断电或拔线。
@@ -52,7 +52,7 @@
 
 1. 设备断电后按住复位键上电，保持按住直到浏览器能打开 `http://192.168.1.1` 的 **U-Boot Web failsafe**。
 2. 进入 **固件升级**页面。U-Boot 会自动识别上传文件类型：GPT 文件识别为 **Partition Table (GPT)**，不会当作普通固件写入分区。
-3. 选择 `gpt-inextos-template.bin`（或 `gpt-*-main.bin`）。U-Boot 会读取本机 eMMC 总扇区数，按容量重新计算 p28 结束扇区并修正保护性 MBR，支持 64G / 128G / 256G 自动适配，无需预先准备对应容量的文件。
+3. 选择 `gpt-inextos-template.bin`。U-Boot 会读取本机 eMMC 总扇区数，按容量重新计算 p28 结束扇区并修正保护性 MBR，支持 64G / 128G / 256G 自动适配，无需预先准备对应容量的文件。
 4. 点击上传并等待页面显示刷写完成。U-Boot 会擦除并写入 **主 GPT（LBA 0–33）** 和 **盘尾备份 GPT（LBA N-33..N-1）**；不要在上传 GPT 后断电。
 5. **不要直接重启回旧系统**：保持当前步骤，继续执行第二步更新 U-Boot。若设备当前 GPT 已是目标新布局且只想重刷主表，也仍需按第二步确认 U-Boot 与槽位一致。
 6. 说明：U-Boot 上传 GPT 时已同时写入主、备 GPT，无需再手动补写盘尾备份；若之后在过渡固件里重新执行「刷入 GPT」，`fwinstaller` 也会再次按本机容量生成并写入主/备 GPT。
@@ -139,6 +139,6 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 ## GPT 分区工作流
 
 - `.github/workflows/build-gpt.yml` 单独构建 GPT 模板与 `fwgpt` 工具，触发条件为手动 `workflow_dispatch` 或 `repartition/gpt/**`、`package/fwgpt/**`、校验脚本变更；**没有定时任务，不参与每月 1 日自动构建**。
-- 产物发布在 `gpt-ax1800pro-*` Release：GPT 模板 `gpt-inextos-template.bin`、布局说明 `gpt-layout.txt`、`fwgpt`（Linux x86_64 测试/生成用）、`fwgpt.c`、`gpt-validate.txt`、`build-info.txt`、`sha256sums.txt`。
+- 产物发布在 `gpt-ax1800pro-*` Release：GPT 模板 `gpt-inextos-template.bin`、布局说明 `gpt-layout.txt`、`fwgpt`（Linux x86_64 测试/生成用）、`fwgpt.c`、`gpt-validate.txt`、`build-info.txt`、`sha256sums.txt`；不再发布带 64G/128G/256G 固定容量文件名的成品。
 - 工作流内本地校验：在 64G/128G/256G 测试扇区数上运行 `fwgpt adjust`，校验主/备份 GPT 头部 CRC、条目 CRC、p1–p27 不变及 p28 结束边界；并运行 `bootslot` 回归测试。
 - 实际设备上由过渡固件安装器调用 `fwgpt adjust`，或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制。

@@ -56,10 +56,6 @@ jobs:
             echo "== total_sectors=${N} ==" | tee -a release/gpt-validate.txt
             ./release/fwgpt-linux-x86_64 adjust "${GPT_TEMPLATE}" "$N" /tmp/gpt-main.bin /tmp/gpt-backup.bin | tee -a release/gpt-validate.txt
             python3 scripts/verify-gpt.py "${GPT_TEMPLATE}" /tmp/gpt-main.bin /tmp/gpt-backup.bin "$N" | tee -a release/gpt-validate.txt
-            if [ "$N" = "483328000" ]; then
-              cp /tmp/gpt-main.bin release/gpt-256g-main.bin
-              cp /tmp/gpt-backup.bin release/gpt-256g-backup.bin
-            fi
           done
           python3 scripts/test-bootslot.py ./release/fwgpt-linux-x86_64 | tee -a release/gpt-validate.txt
           {
@@ -67,6 +63,7 @@ jobs:
             echo "template=${GPT_TEMPLATE}"
             echo "layout=${GPT_LAYOUT}"
             echo "build_time=${BUILD_TS}"
+            echo "gpt_capacity=auto-adapt 64G/128G/256G via U-Boot or fwinstaller"
             echo "upstream_policy=manual or gpt-related path changes only; no schedule"
             echo "build_run=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > release/build-info.txt
@@ -90,7 +87,7 @@ jobs:
           NOTES="AX1800 Pro（JDCloud RE-SS-01）GPT 分区模板与 fwgpt 工具
 
           - 由 \`ax1800pro-transition\` 仓库独立工作流 \`build-gpt\` 构建；不参与每月 1 日过渡固件自动构建（仅手动触发或 GPT 相关路径变更时运行）。
-          - 模板：\`gpt-inextos-template.bin\`（\`repartition/gpt/inextos/gpt.bin\`）；256G 直接可用的主/备份 GPT：\`gpt-256g-main.bin\` / \`gpt-256g-backup.bin\`（其他容量用 \`fwgpt adjust\` 按实际 eMMC 扇区数生成）；布局说明：\`gpt-layout.txt\`。
+          - 模板：\`gpt-inextos-template.bin\`（\`repartition/gpt/inextos/gpt.bin\`）；主/备份 GPT 由双启动 U-Boot failsafe 或过渡固件安装器在刷写时按本机 eMMC 实际容量自动生成（64G/128G/256G 通用），不再发布固定容量的 GPT 成品；布局说明：\`gpt-layout.txt\`。
           - \`fwgpt\` 支持 \`adjust <template> <total-sectors> <out-main> <out-backup>\` 按实际 eMMC 容量重算主/备份 GPT，以及 \`bootslot <0|1>\` 修改主/备 BOOTCONFIG 启动槽。
           - 已校验 64G/128G/256G 测试扇区数的 GPT 头部 CRC、条目 CRC、p1..p27 不变和 p28 结束边界，并完成 bootslot 回归测试，详见 \`gpt-validate.txt\`。
           - 过渡固件构建仍会把当前仓库中的 GPT 模板和 fwgpt 源码编译进固件安装器。"
