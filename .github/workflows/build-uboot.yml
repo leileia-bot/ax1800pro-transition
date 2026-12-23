@@ -73,6 +73,7 @@ jobs:
           fi
           BIN=$(find bin -type f -name "uboot-${PLATFORM}-${DEVICE}-*.bin" -printf '%T@ %p\n' | sort -nr | head -1 | cut -d' ' -f2-)
           [ -n "$BIN" ] && [ -f "$BIN" ] || { echo "ERROR: no output binary"; find bin -maxdepth 3 -type f; exit 1; }
+          BIN=$(realpath "$BIN")
           SIZE=$(stat -c%s "$BIN")
           [ "$SIZE" -eq "${TARGET_SIZE}" ] || { echo "ERROR: final size $SIZE != ${TARGET_SIZE}"; exit 1; }
           ORIG=$(grep -oP '填充文件: \K[0-9]+' /tmp/uboot-build.log | tail -1 || true)
