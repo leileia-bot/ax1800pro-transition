@@ -28,9 +28,6 @@ permissions:
 
 env:
   OPENWRT_BRANCH: openwrt-25.12
-  # 固定到已验证可启动亚瑟的 6.12.120 源码基线
-  OPENWRT_COMMIT: 97babd92c683ee736541fddbbfd21813d8538dae
-  KERNEL_VERSION: 6.12.120
   DEVICE: jdcloud_re-ss-01
   TARGET: qualcommax/ipq60xx
 
@@ -66,12 +63,18 @@ jobs:
           python3 scripts/update-plugins.py
           grep '^PLUGIN_' "$GITHUB_ENV"
 
-      - name: Use pinned OpenWrt source
+      - name: Resolve latest OpenWrt source
+        id: resolve
         run: |
           set -euo pipefail
-          echo "OpenWrt ${OPENWRT_BRANCH} pinned @ ${OPENWRT_COMMIT} (kernel ${KERNEL_VERSION})"
+          # 每次构建都解析 OpenWrt 25.12 分支最新提交，跟随后续更新
+          OPENWRT_COMMIT=$(git ls-remote https://github.com/openwrt/openwrt.git "refs/heads/${OPENWRT_BRANCH}" | awk '{print $1}')
+          [ -n "$OPENWRT_COMMIT" ] || { echo "ERROR: 无法解析 OpenWrt 分支 ${OPENWRT_BRANCH}"; exit 1; }
+          echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_ENV"
+          echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_OUTPUT"
+          echo "OpenWrt ${OPENWRT_BRANCH} latest: ${OPENWRT_COMMIT}"
 
-      - name: Clone pinned OpenWrt 25.12 (6.12.120)
+      - name: Clone latest OpenWrt 25.12
         run: |
           set -euo pipefail
           echo "OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}"
@@ -81,9 +84,13 @@ jobs:
           cd wrt
           test -f target/linux/generic/kernel-6.12
           K=$(awk '$1 == "LINUX_VERSION-6.12" && $2 == "=" {print "6.12" $3}' target/linux/generic/kernel-6.12 | head -1)
-          echo "Resolved kernel: $K"
-          [ "$K" = "$KERNEL_VERSION" ] || { echo "ERROR: 需要内核 $KERNEL_VERSION，实际为 $K"; exit 1; }
+          case "$K" in
+            6.12.[0-9]*) ;;
+            *) echo "ERROR: 无法解析 6.12 内核版本: $K"; exit 1 ;;
+          esac
+          echo "KERNEL_VERSION=$K" >> "$GITHUB_ENV"
           echo "KERNEL_VERSION=$K" >> "$GITHUB_OUTPUT"
+          echo "Resolved kernel: $K"
           echo "$OPENWRT_COMMIT" > ../openwrt-commit.txt
           {
             echo "### 本次构建源"
@@ -447,7 +454,7 @@ jobs:
           - 主题：luci-theme-vantage v${PLUGIN_VANTAGE_VERSION}；无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。
           - 代理面板：DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} 面板 + dae v${PLUGIN_DAE_VERSION} 数据面 + geoip/geosite），端口 :2023；未安装 OpenClash。
           - 仓库分工：本工作流只构建过渡固件；双启动 U-Boot 由 build-uboot 单独发布，GPT 模板/fwgpt 工具由 build-gpt 单独发布。U-Boot 与 GPT 工作流均无定时任务，不参与每月 1 日自动构建。
-          - 每月 1 日北京时间 08:00 自动重编本过渡固件：OpenWrt 源码固定为 6.12.120 基线，仅同步插件 Release；发布页 / Tag / 工作流记录按家族仅保留最新一条。
+          - 每月 1 日北京时间 08:00 自动重编本过渡固件：拉取最新 OpenWrt 25.12 源码与插件 Release；发布页 / Tag / 工作流记录按家族仅保留最新一条。
           - 管理地址 http://192.168.1.1，默认 root 空密码；U-Boot Web 刷 transition-ax1800pro-factory.bin，sysupgrade.bin 用于过渡固件内部升级。"
           gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \
