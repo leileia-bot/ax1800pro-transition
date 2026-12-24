@@ -421,6 +421,7 @@ return view.extend({
 				E('style', {}, TASK_CSS),
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
 				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p18 rootfs。支持 iNextOS 主线测试版、FNOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 与 FNOS 写入 p16+p28（保留 p17），IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
+				E('div', { 'style': 'padding:10px 14px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;color:#1e40af;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '固件较大，请保证网络连接到 GitHub，下载期间不要断开网络或断电。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
 					E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' }, [
 						E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
