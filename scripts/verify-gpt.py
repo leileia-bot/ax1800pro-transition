@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""校验 fwgpt adjust 输出的主/备份 GPT：签名、CRC、LBA 字段和 p28 边界。"""
+"""校验 fwgpt adjust 输出的主/备份 GPT：签名、CRC、LBA 字段和 p29 边界。"""
 import struct
 import sys
 import zlib
 
 SECTOR = 512
-P28_INDEX = 27
-P28_START = 12566528
+P29_INDEX = 28
+P29_START = 14661632
+P27_START = 6273024
+P27_END = 8370175
+P28_START = 8370176
+P28_END = 14661631
 
 
 def u32(buf, off):
@@ -39,12 +43,20 @@ def verify_entries(entries, num, size, crc, n_sectors):
     entries_len = num * size
     calc_crc = zlib.crc32(entries[:entries_len]) & 0xFFFFFFFF
     assert calc_crc == crc, f"entries crc mismatch: {calc_crc:#x} != {crc:#x}"
-    assert num > P28_INDEX and size == 128, "unsupported GPT entry geometry"
-    ent = entries[P28_INDEX * size:(P28_INDEX + 1) * size]
-    start = u64(ent, 32)
-    end = u64(ent, 40)
-    assert start == P28_START, f"p28 start {start} != {P28_START}"
-    assert end == n_sectors - 34, f"p28 end {end} != {n_sectors - 34}"
+    assert num > P29_INDEX and size == 128, "unsupported GPT entry geometry"
+    def ent_at(i):
+        e = entries[i * size:(i + 1) * size]
+        return u64(e, 32), u64(e, 40), e[56:128].decode("utf-16le").rstrip("\0")
+    p27 = ent_at(26)
+    p28 = ent_at(27)
+    p29 = ent_at(28)
+    assert p27[:2] == (P27_START, P27_END), f"p27 range changed: {p27}"
+    assert p27[2] == "rootfs_1", f"p27 name changed: {p27[2]}"
+    assert p28[:2] == (P28_START, P28_END), f"p28 range changed: {p28}"
+    assert p28[2] == "UserData", f"p28 name changed: {p28[2]}"
+    assert p29[0] == P29_START, f"p29 start {p29[0]} != {P29_START}"
+    assert p29[1] == n_sectors - 34, f"p29 end {p29[1]} != {n_sectors - 34}"
+    start, end = p29[0], p29[1]
     return start, end
 
 
@@ -57,7 +69,7 @@ def parse_gpt_blob(data, n_sectors, main_entries):
     verify_header(hdr, 1, n_sectors - 1, 2, entries_crc, n_sectors)
     start, end = verify_entries(entries, num, size, entries_crc, n_sectors)
     if main_entries is not None:
-        assert entries[:P28_INDEX * size] == main_entries[:P28_INDEX * size], "p1..p27 changed"
+        assert entries[:P29_INDEX * size] == main_entries[:P29_INDEX * size], "p1..p28 changed"
     return entries, start, end
 
 
@@ -85,7 +97,7 @@ def main():
     assert b_entries == main_entries, "backup entries differ from main entries"
     verify_entries(b_entries, b_num, b_size, b_crc, n)
 
-    print(f"OK sectors={n} p28_start={start} p28_end={end} p28_sectors={end - start + 1} crc={b_crc:#010x}")
+    print(f"OK sectors={n} p29_start={start} p29_end={end} p29_sectors={end - start + 1} crc={b_crc:#010x}")
 
 
 if __name__ == "__main__":

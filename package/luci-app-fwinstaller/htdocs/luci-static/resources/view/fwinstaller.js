@@ -82,7 +82,7 @@ function stateLabel(s) {
 function layoutLabel(l, st) {
 	switch (l) {
 	case 'legacy':
-		return '兼容布局：p27 3.00GiB + p28 ' + ((st && st.p28_gib) ? st.p28_gib : '?') + 'GiB（iNextOS / IMWrt 共用）';
+		return '兼容布局：p27 过渡 1GiB + p28 3GiB + p29 ' + ((st && st.p29_gib) ? st.p29_gib : '?') + 'GiB（iNextOS / IMWrt 共用）';
 	default: return '未识别的 GPT 布局';
 	}
 }
@@ -296,7 +296,7 @@ return view.extend({
 			}).catch(function(e) { window.alert('调用失败：' + e); });
 		}
 		function startGpt() {
-			runCmd([ 'gpt', 'inextos' ], '确认按当前 eMMC 实际容量写入 GPT？\n\np1～p27 保持不变（p27=3GiB），p28 自动填满剩余空间（64/128/256G 自适应）；只写 GPT，不会自动重启；p27/p28 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
+			runCmd([ 'gpt', 'inextos' ], '确认按当前 eMMC 实际容量写入 GPT？\n\np1～p26 保持不变；p27=1GiB 过渡固件（rootfs_1），p28=3GiB 下载区，p29 自动填满剩余空间（64/128/256G 自适应）；p18 保留给 IMWrt/普通固件 rootfs。只写 GPT，不会自动重启；p27～p29 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
 		}
 		function fwName(sys) {
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
@@ -310,9 +310,9 @@ return view.extend({
 			var realTag = ver || '';
 			var msg;
 			if (sys.indexOf('imwrt-') === 0) {
-				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p27 和 p28；下载 sysupgrade 与同批 kmod；把 kmod 解压到 /mnt/mmcblk0p27/（保留 packages/）；再通过 sysupgrade 刷入 p16 内核和 p18 rootfs，完成后自动重启。刷写期间请勿断电。';
+				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29；下载 sysupgrade 与同批 kmod；把 kmod 解压到 /mnt/mmcblk0p28/（保留 packages/）；再把 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，完成后自动重启。p27 过渡固件保留，刷写期间请勿断电。';
 			} else {
-				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p27 和 p28；下载 Release 并覆盖 p16 内核和 p28 系统；不会修改 p18 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。';
+				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29；下载 Release 并覆盖 p16 内核和 p29 系统；不会修改 p18/p27 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。';
 			}
 			runCmd([ 'start', sys, realTag ], msg);
 		}
@@ -335,17 +335,17 @@ return view.extend({
 			runAction([ 'reboot' ], '确认立即重启设备？\n\n不会改变当前启动槽，设备将按当前 BOOTCONFIG 槽位重新启动。请确保没有安装任务在运行。', true, '设备将在 1 秒后重启。');
 		}
 		function bootSlot(slot) {
-			var label = slot === 0 ? '槽 A（p16 内核 + p28 rootfs）' : '槽 B（p17 内核 + p18 rootfs）';
+			var label = slot === 0 ? '槽 A（p16 内核 + p18 rootfs；iNextOS 用 p29）' : '槽 B（p17 内核 + p27 rootfs_1 过渡固件）';
 			runAction([ 'boot', String(slot) ], '确认切换到' + label + '并立即重启？\n\n会写入主/备 BOOTCONFIG 的默认启动槽，然后重启进入该槽。', true, '已写入启动槽，设备将在 1 秒后重启进入' + label + '。');
 		}
 		function pinSlot(slot) {
-			var label = slot === 0 ? '槽 A（p16 内核 + p28 rootfs）' : '槽 B（p17 内核 + p18 rootfs）';
+			var label = slot === 0 ? '槽 A（p16 内核 + p18 rootfs；iNextOS 用 p29）' : '槽 B（p17 内核 + p27 rootfs_1 过渡固件）';
 			runAction([ 'set-slot', String(slot) ], '确认将默认启动槽固定为' + label + '？\n\n只写入主/备 BOOTCONFIG，不立即重启；下次重启进入该槽。', false);
 		}
 		function slotCard() {
 			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
 				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, '启动槽与重启'),
-				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:8px;line-height:1.55;' }, '槽 A = p16 内核 + p28 rootfs，槽 B = p17 内核 + p18 rootfs。“槽 A/B 启动”会切槽并立即重启；“固定槽 A/B 启动”只写入主备 BOOTCONFIG，不重启。安装任务运行期间这些按钮会被禁用。'),
+				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:8px;line-height:1.55;' }, '槽 A = p16 内核 + p18 rootfs（普通固件 / IMWrt；iNextOS 内核固定挂 p29），槽 B = p17 内核 + p27 rootfs_1（过渡固件）。“槽 A/B 启动”会切槽并立即重启；“固定槽 A/B 启动”只写入主备 BOOTCONFIG，不重启。安装任务运行期间这些按钮会被禁用。'),
 				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [
 					btnReboot = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': rebootNow }, '执行重启'),
 					btnBootA = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': function() { bootSlot(0); } }, '槽 A 启动'),
@@ -385,7 +385,7 @@ return view.extend({
 		function imwrtCard(rows) {
 			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
 				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, 'IMWrt 系列'),
-				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.55;' }, '共用上方 GPT：p27 3GiB 离线 kmod 源，p28 剩余空间数据盘（系统启动后自动挂载）。每次安装先格式化 p27/p28；下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p27/ 并保留 packages/；再由 sysupgrade 刷入 p16+p18，完成后自动重启。'),
+				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.55;' }, '共用上方 GPT：p28 3GiB 离线 kmod 源，p29 剩余空间数据盘（系统启动后自动挂载）。p27 过渡固件保留，p18 为普通固件 rootfs 目标。每次安装先格式化 p28/p29；下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/ 并保留 packages/；再解出 kernel/root 直接写入 p16+p18，完成后自动重启。'),
 				E('div', { 'style': 'font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:6px;padding:8px 10px;margin-bottom:4px;line-height:1.5;' }, '如尚未写入兼容 GPT，请先点上方「1. 刷入 GPT」并重启。')
 			].concat(rows));
 		}
@@ -407,7 +407,7 @@ return view.extend({
 			var root = E('div', { 'class': 'cbi-map' }, [
 				E('style', {}, TASK_CSS),
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
-				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p18 rootfs。支持 iNextOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 写入 p16+p28（保留 p17），IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
+				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p27 rootfs_1（槽 B 过渡固件）。支持 iNextOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p18=普通固件/IMWrt rootfs，p27=过渡固件 1GiB，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p28 和 p29；iNextOS 写入 p16+p29（保留 p17/p18/p27），IMWrt 将 kmod 解压到 p28 后直接写 p16+p18（不依赖 sysupgrade 的分区选择，保留 p27 过渡固件），完成后自动重启。'),
 				E('div', { 'style': 'padding:10px 14px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;color:#1e40af;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '固件较大，请保证网络连接到 GitHub，下载期间不要断开网络或断电。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
 					E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' }, [
@@ -418,7 +418,7 @@ return view.extend({
 					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ])
 				]),
 				slotCard(),
-				systemCard('inextos', 'iNextOS 主线测试版', 'GPT 布局：p27 3GiB 下载暂存区 + p28 剩余空间 ext4 rootfs（64/128/256G 自适应）。每次刷写先格式化 p27/p28；只维护主线测试版。',
+				systemCard('inextos', 'iNextOS 主线测试版', 'GPT 布局：p28 3GiB 下载暂存区 + p29 剩余空间 ext4 rootfs（64/128/256G 自适应）；p27 过渡固件保留。每次刷写先格式化 p28/p29；只维护主线测试版。',
 					function(el) { btnGpt = el; },
 					[
 						versionRow('inextos-mainline', 'iNextOS 主线测试版', '主线测试', 'background:#ede9fe;color:#5b21b6;',
@@ -428,7 +428,7 @@ return view.extend({
 				),
 				imwrtCard([
 					versionRow('imwrt-yes', 'IMWrt WiFi-YES', 'WiFi-YES', 'background:#dbeafe;color:#1e40af;',
-						'ImmortalWrt master 无 NSS 常规无线版；固件与同批 kmod 离线包一起发布，由过渡安装器自动解压到 p27/packages。',
+						'ImmortalWrt master 无 NSS 常规无线版；固件与同批 kmod 离线包一起发布，由过渡安装器自动解压到 p28/packages。',
 						function(el) { tagImwrtYes = el; }, function(el) { btnImwrtYesFw = el; }),
 					versionRow('imwrt-no', 'IMWrt WiFi-NO', 'WiFi-NO', 'background:#e0e7ff;color:#3730a3;',
 						'ImmortalWrt master 无 NSS 无无线精简版；保留有线、USB、存储与代理栈，固件与同批 kmod 离线包一起发布。',

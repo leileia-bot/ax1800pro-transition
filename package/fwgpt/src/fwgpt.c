@@ -3,8 +3,8 @@
  *
  * Usage: fwgpt adjust <template-main-gpt.bin> <total-sectors> <out-main.bin> <out-backup.bin>
  *
- * Reads the fixed p1..p27 entries and p28 start from the transition template,
- * resizes p28 to fill the actual eMMC (ending at last usable LBA = N - 34),
+ * Reads the fixed p1..p28 entries and p29 start from the transition template,
+ * resizes p29 to fill the actual eMMC (ending at last usable LBA = N - 34),
  * and writes a checksum-correct primary GPT (34 sectors) and backup GPT
  * (33 sectors: entries at N-33, header at N-1).
  */
@@ -19,7 +19,7 @@
 #define SECTOR_SIZE 512U
 #define MAIN_GPT_SECTORS 34U
 #define BACKUP_GPT_SECTORS 33U
-#define ENTRY_INDEX_P28 27
+#define ENTRY_INDEX_P29 28
 #define RESERVED_TAIL_SECTORS 34ULL /* backup entries (N-33..N-2) + header (N-1) */
 
 #define BOOTCONFIG_PART_MAIN "/dev/mmcblk0p2"
@@ -160,8 +160,8 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	size_t tlen = 0, entries_len;
 	unsigned char *tmpl = NULL, *main_buf = NULL, *back_buf = NULL;
 	const unsigned char *tmpl_hdr, *tmpl_entries;
-	unsigned char *hdr, *entries, *entry28;
-	uint64_t first_usable, last_usable, p28_start, p28_last;
+	unsigned char *hdr, *entries, *entry29;
+	uint64_t first_usable, last_usable, p29_start, p29_last;
 	uint32_t num_entries, entry_size, entries_crc, header_size;
 	int ret = -1;
 
@@ -182,7 +182,7 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	entry_size = rd32(tmpl_hdr + 84);
 	first_usable = rd64(tmpl_hdr + 40);
 	if (header_size < 92 || header_size > SECTOR_SIZE ||
-	    entry_size != 128 || num_entries <= ENTRY_INDEX_P28 || num_entries > 128) {
+	    entry_size != 128 || num_entries <= ENTRY_INDEX_P29 || num_entries > 128) {
 		fprintf(stderr, "fwgpt: unsupported GPT template geometry\n");
 		goto out;
 	}
@@ -196,24 +196,24 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 		fprintf(stderr, "fwgpt: template truncated\n");
 		goto out;
 	}
-	entry28 = (unsigned char *)tmpl_entries + ENTRY_INDEX_P28 * entry_size;
-	p28_start = rd64(entry28 + 32);
+	entry29 = (unsigned char *)tmpl_entries + ENTRY_INDEX_P29 * entry_size;
+	p29_start = rd64(entry29 + 32);
 	{
 		int i, nz = 0;
 		for (i = 0; i < 16; i++)
-			nz |= entry28[i];
+			nz |= entry29[i];
 		if (!nz) {
-			fprintf(stderr, "fwgpt: template p28 entry is empty\n");
+			fprintf(stderr, "fwgpt: template p29 entry is empty\n");
 			goto out;
 		}
 	}
-	if (total_sectors <= RESERVED_TAIL_SECTORS + p28_start + 2048) {
-		fprintf(stderr, "fwgpt: eMMC too small for p27/p28 layout (%llu sectors)\n",
+	if (total_sectors <= RESERVED_TAIL_SECTORS + p29_start + 2048) {
+		fprintf(stderr, "fwgpt: eMMC too small for p28/p29 layout (%llu sectors)\n",
 			(unsigned long long)total_sectors);
 		goto out;
 	}
 	last_usable = total_sectors - RESERVED_TAIL_SECTORS;
-	p28_last = last_usable;
+	p29_last = last_usable;
 
 	main_buf = calloc(1, MAIN_GPT_SECTORS * SECTOR_SIZE);
 	back_buf = calloc(1, BACKUP_GPT_SECTORS * SECTOR_SIZE);
@@ -235,7 +235,7 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	memcpy(hdr, tmpl_hdr, header_size);
 	entries = main_buf + 2 * SECTOR_SIZE;
 	memcpy(entries, tmpl_entries, entries_len);
-	wr64(entries + ENTRY_INDEX_P28 * entry_size + 40, p28_last);
+	wr64(entries + ENTRY_INDEX_P29 * entry_size + 40, p29_last);
 
 	entries_crc = crc32_update(0, entries, entries_len);
 	set_header(hdr, 1, total_sectors - 1, first_usable, last_usable,
@@ -252,10 +252,10 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	    write_file(out_backup, back_buf, BACKUP_GPT_SECTORS * SECTOR_SIZE) != 0)
 		goto out;
 
-	printf("p28_start=%llu p28_last=%llu p28_sectors=%llu\n",
-	       (unsigned long long)p28_start,
-	       (unsigned long long)p28_last,
-	       (unsigned long long)(p28_last - p28_start + 1));
+	printf("p29_start=%llu p29_last=%llu p29_sectors=%llu\n",
+	       (unsigned long long)p29_start,
+	       (unsigned long long)p29_last,
+	       (unsigned long long)(p29_last - p29_start + 1));
 	ret = 0;
 out:
 	free(tmpl);

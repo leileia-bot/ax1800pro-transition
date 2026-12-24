@@ -1,11 +1,11 @@
 #!/bin/sh
 # AX1800 Pro 过渡固件：GPT 写入 + iNextOS/IMWrt 固件下载与刷写后台
 # 两阶段流程：
-#   1) gpt inextos 按实际 eMMC 容量生成并写入兼容 GPT，手动重启后仍从 p16+p18 过渡固件启动
+#   1) gpt inextos 按实际 eMMC 容量生成并写入兼容 GPT，手动重启后仍从 p17+p27 过渡固件启动
 #   2) start <inextos-mainline|imwrt-yes|imwrt-no> [tag]
-#      校验 GPT 布局后先格式化 p27/p28，再下载并安装目标系统
-# iNextOS：p27=3GiB 下载区，p28=剩余空间 rootfs，写入 p16 内核和 p28 rootfs（保留 p17，不自动重启）
-# IMWrt：p27=3GiB kmod 源，p28=剩余空间数据盘，kmod 解压到 p27 根目录后由 sysupgrade 刷 p16+p18 并自动重启
+#      校验 GPT 布局后先格式化 p28/p29，再下载并安装目标系统
+# iNextOS：p28=3GiB 下载区，p29=剩余空间 rootfs，写入 p16 内核和 p29 rootfs（保留 p17、p18、p27，不自动重启）
+# IMWrt：p28=3GiB kmod 源，p29=剩余空间数据盘，kmod 解压到 p28 根目录后直接写 p16 内核 + p18(rootfs) 并自动重启；p27 过渡固件保留
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 STATE=/tmp/fwinstaller.state
 LOG=/tmp/fwinstaller.log
@@ -15,8 +15,10 @@ TAGDIR=/tmp/fwinstaller-tags
 GPTDIR=/usr/share/fwinstaller/gpt
 DISK=/dev/mmcblk0
 P27_START=6273024
-P27_SIZE=6291456
-P28_START=12566528
+P27_SIZE=2097152
+P28_START=8370176
+P28_SIZE=6291456
+P29_START=14661632
 GPT_TAIL_RESERVED=34
 
 kv() { sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -1; }
@@ -89,23 +91,26 @@ job_busy() {
 disk_sectors() { cat /sys/class/block/mmcblk0/size 2>/dev/null || echo 0; }
 p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
+p29_size() { cat /sys/class/block/mmcblk0p29/size 2>/dev/null || echo 0; }
+part_start() { cat "/sys/class/block/$1/start" 2>/dev/null || echo 0; }
 
-# legacy: iNextOS/IMWrt 兼容布局（p27 固定 3GiB，p28 填满实际 eMMC 剩余空间）
+# legacy: p27=1GiB 过渡固件(rootfs_1)，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data
+# p18=rootfs 留给 IMWrt/普通固件 sysupgrade
 detect_layout() {
-	ps27="$(p27_size)"; ps28="$(p28_size)"; n="$(disk_sectors)"
+	n="$(disk_sectors)"
 	exp=""
-	if [ "$n" -gt $((P28_START + 2048)) ] 2>/dev/null; then exp=$((n - P28_START - 33)); fi
-	if [ "$ps27" = "$P27_SIZE" ] && [ -n "$exp" ] && [ "$ps28" = "$exp" ]; then
-		echo legacy
-	else
-		echo unknown
-	fi
+	if [ "$n" -gt $((P29_START + 2048)) ] 2>/dev/null; then exp=$((n - P29_START - 33)); fi
+	[ "$(part_start mmcblk0p27)" = "$P27_START" ] && [ "$(p27_size)" = "$P27_SIZE" ] && \
+	[ "$(part_start mmcblk0p28)" = "$P28_START" ] && [ "$(p28_size)" = "$P28_SIZE" ] && \
+	[ "$(part_start mmcblk0p29)" = "$P29_START" ] && [ -n "$exp" ] && [ "$(p29_size)" = "$exp" ] && \
+	{ echo legacy; return; }
+	echo unknown
 }
 
 is_transition_root() {
-	grep -q 'root=/dev/mmcblk0p27' /proc/cmdline 2>/dev/null && return 1
-	grep -q 'root=/dev/mmcblk0p28' /proc/cmdline 2>/dev/null && return 1
 	[ -f /etc/ax1800-transition-firmware ] || return 1
+	grep -q 'root=/dev/mmcblk0p18' /proc/cmdline 2>/dev/null && return 1
+	grep -q 'root=/dev/mmcblk0p29' /proc/cmdline 2>/dev/null && return 1
 	return 0
 }
 
@@ -181,7 +186,7 @@ status_cmd() {
 	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then running=1; fi
 	layout=$(detect_layout)
 	n="$(disk_sectors)"
-	ps28="$(p28_size)"
+	ps29="$(p29_size)"
 	tags="$(latest_imwrt_tags)"
 	echo "state=$st"
 	echo "step=$step"
@@ -190,8 +195,9 @@ status_cmd() {
 	echo "kernel=$(uname -r)"
 	echo "disk_sectors=$n"
 	echo "disk_gib=$(gib_from_sectors "$n")"
-	echo "p27_gib=3.00"
-	echo "p28_gib=$(gib_from_sectors "$ps28")"
+	echo "p27_gib=1.00"
+	echo "p28_gib=3.00"
+	echo "p29_gib=$(gib_from_sectors "$ps29")"
 	echo "inextos_gpt_ready=1"
 	if [ "$layout" = legacy ]; then
 		echo "inextos_supported=1"
@@ -258,16 +264,16 @@ write_gpt() {
 	exec >>"$LOG" 2>&1
 	say "===== 写入 GPT: $target ====="
 	task_add gpt_check "检查 GPT 写入条件" "检查过渡固件启动与 eMMC 容量"
-	is_transition_root || fail "当前不是从 p16+p18 过渡固件启动，拒绝写 GPT"
+	is_transition_root || fail "当前不是从 p17+p27 过渡固件启动，拒绝写 GPT"
 	N="$(disk_sectors)"
-	[ "$N" -gt $((P28_START + 2048)) ] 2>/dev/null || fail "eMMC 总扇区异常或容量过小: ${N:-unknown}"
-	grep -q '^/dev/mmcblk0p27 ' /proc/mounts && fail "p27 已挂载，请先卸载再写 GPT"
+	[ "$N" -gt $((P29_START + 2048)) ] 2>/dev/null || fail "eMMC 总扇区异常或容量过小: ${N:-unknown}"
 	grep -q '^/dev/mmcblk0p28 ' /proc/mounts && fail "p28 已挂载，请先卸载再写 GPT"
+	grep -q '^/dev/mmcblk0p29 ' /proc/mounts && fail "p29 已挂载，请先卸载再写 GPT"
 	case "$target" in
 		inextos)
 			G="$GPTDIR/inextos"
 			TEMPLATE="$G/gpt.bin"
-			SHA_TEMPLATE=b11505acfd0c02c2c65e3b8b89fa0de03dea9276cbcaf910b4b1b6df86d0bc8c
+			SHA_TEMPLATE=5f5c7c02e674d6bbb34c1b0b66f08174e9659e1a0c78dd418b87dbd22c287553
 			;;
 		*) fail "未知目标: $target" ;;
 	esac
@@ -275,7 +281,7 @@ write_gpt() {
 	[ -f "$TEMPLATE" ] || fail "缺少 GPT 模板: $TEMPLATE"
 	task_finish gpt_check 0 0 "检查通过：eMMC ${N} 扇区（$(gib_from_sectors "$N") GiB），按实际容量生成 GPT"
 
-	task_add gpt_verify "生成容量适配 GPT" "调整 p28 到实际磁盘末尾并重算主/备份 GPT"
+	task_add gpt_verify "生成容量适配 GPT" "调整 p29 到实际磁盘末尾并重算主/备份 GPT"
 	echo "$SHA_TEMPLATE  $TEMPLATE" | sha256sum -c - || fail "GPT 模板 SHA256 校验失败"
 	MAIN=/tmp/fwinstaller-gpt-main.bin
 	BAK=/tmp/fwinstaller-gpt-backup.bin
@@ -284,10 +290,10 @@ write_gpt() {
 	say "$out"
 	[ "$(wc -c < "$MAIN" 2>/dev/null)" = "17408" ] || fail "生成的主 GPT 大小异常"
 	[ "$(wc -c < "$BAK" 2>/dev/null)" = "16896" ] || fail "生成的备份 GPT 大小异常"
-	P28_SECTORS=$(printf '%s\n' "$out" | sed -n 's/.*p28_sectors=\([0-9][0-9]*\).*/\1/p')
-	[ -n "$P28_SECTORS" ] || fail "无法解析生成的 p28 大小"
-	P28_GIB=$(gib_from_sectors "$P28_SECTORS")
-	task_finish gpt_verify 0 0 "已生成主/备份 GPT：p27 3.00 GiB + p28 ${P28_GIB} GiB"
+	P29_SECTORS=$(printf '%s\n' "$out" | sed -n 's/.*p29_sectors=\([0-9][0-9]*\).*/\1/p')
+	[ -n "$P29_SECTORS" ] || fail "无法解析生成的 p29 大小"
+	P29_GIB=$(gib_from_sectors "$P29_SECTORS")
+	task_finish gpt_verify 0 0 "已生成主/备份 GPT：p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB"
 
 	set_state running "写入主 GPT"
 	task_add gpt_main "写入主 GPT" "dd -> LBA 0（34 扇区）"
@@ -303,7 +309,7 @@ write_gpt() {
 	rm -f "$MAIN" "$BAK"
 	task_finish gpt_bak 0 0 "盘尾备份 GPT 已写入"
 
-	set_state done "GPT 已写入（p27 3.00 GiB + p28 ${P28_GIB} GiB），请手动重启回到本过渡固件后再安装系统"
+	set_state done "GPT 已写入（p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB），请手动重启回到本过渡固件后再安装系统"
 	say "===== GPT 写入完成，未自动重启 ====="
 }
 
@@ -359,12 +365,12 @@ run_install() {
 	exec >>"$LOG" 2>&1
 	say "===== 开始安装 $sys (${tag:-latest}) ====="
 	task_add env_check "检查环境与 GPT 布局" "检查过渡固件启动、目标分区与布局"
-	is_transition_root || fail "当前不是从 p16+p18 过渡固件启动，拒绝覆盖目标系统"
+	is_transition_root || fail "当前不是从 p17+p27 过渡固件启动，拒绝覆盖目标系统"
 	layout=$(detect_layout)
 	N="$(disk_sectors)"
 	say "当前 GPT 布局: $layout，eMMC 总扇区: $N"
-	[ "$layout" = legacy ] || fail "当前 GPT 不是兼容布局（p27=3GiB，p28=实际剩余空间）；请先刷入 GPT 并重启"
-	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ] && [ -b /dev/mmcblk0p27 ] && [ -b /dev/mmcblk0p28 ] || fail "找不到 p16/p18/p27/p28"
+	[ "$layout" = legacy ] || fail "当前 GPT 不是兼容布局（p27=1GiB 过渡，p28=3GiB，p29=实际剩余空间）；请先刷入 GPT 并重启"
+	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p17 ] && [ -b /dev/mmcblk0p18 ] && [ -b /dev/mmcblk0p27 ] && [ -b /dev/mmcblk0p28 ] && [ -b /dev/mmcblk0p29 ] || fail "找不到 p16/p17/p18/p27/p28/p29"
 
 	case "$sys" in
 		inextos|inextos-612|inextos-618|inextos-mainline)
@@ -394,7 +400,6 @@ run_install() {
 			SYSUM="immortalwrt-qualcommax-ipq60xx-jdcloud_re-ss-01-squashfs-sysupgrade.bin"
 			KMOD="kmod-${tag}.zip"
 			BASE="https://github.com/$REPO/releases/download/$tag"
-			command -v sysupgrade >/dev/null 2>&1 || fail "缺少 sysupgrade"
 			;;
 		*) fail "未知系统版本: $sys" ;;
 	esac
@@ -404,20 +409,20 @@ run_install() {
 	[ "$MODE" = inextos ] && { command -v xz >/dev/null 2>&1 || fail "缺少 xz"; }
 	[ "$MODE" = imwrt ] && { command -v unzip >/dev/null 2>&1 || fail "缺少 unzip"; }
 
-	P28_GIB=$(gib_from_sectors "$(p28_size)")
-	set_state running "格式化 p27/p28"
-	task_add fmt_p27 "格式化 p27" "清空旧工作区和 kmod 源（ext4，3GiB）"
-	format_ext4_part mmcblk0p27 p27-source fmt_p27 || fail "格式化 p27 失败"
-	task_finish fmt_p27 0 0 "p27 已格式化为 ext4（3.00 GiB）"
+	P29_GIB=$(gib_from_sectors "$(p29_size)")
+	set_state running "格式化 p28/p29"
+	task_add fmt_p28 "格式化 p28" "清空下载工作区和 kmod 源（ext4，3GiB）"
+	format_ext4_part mmcblk0p28 p28-source fmt_p28 || fail "格式化 p28 失败"
+	task_finish fmt_p28 0 0 "p28 已格式化为 ext4（3.00 GiB）"
 
-	task_add fmt_p28 "格式化 p28" "清空旧系统/数据盘（ext4，${P28_GIB}GiB）"
-	format_ext4_part mmcblk0p28 p28-data fmt_p28 || fail "格式化 p28 失败"
-	task_finish fmt_p28 0 0 "p28 已格式化为 ext4（${P28_GIB} GiB）"
+	task_add fmt_p29 "格式化 p29" "清空旧系统/数据盘（ext4，${P29_GIB}GiB）"
+	format_ext4_part mmcblk0p29 p29-data fmt_p29 || fail "格式化 p29 失败"
+	task_finish fmt_p29 0 0 "p29 已格式化为 ext4（${P29_GIB} GiB）"
 
 	if [ "$MODE" = inextos ]; then
 		set_state running "准备 $SYSNAME 下载工作区"
-		task_add work "准备下载工作区" "挂载 p27 并检查可用空间"
-		MNT=$(mount_partition mmcblk0p27 /mnt/p27 work) || fail "p27 无法挂载为下载区"
+		task_add work "准备下载工作区" "挂载 p28 并检查可用空间"
+		MNT=$(mount_partition mmcblk0p28 /mnt/p28 work) || fail "p28 无法挂载为下载区"
 		WORK="$MNT/fwinstaller-work"
 		say "下载目录: $WORK（挂载点 $MNT）"
 		FREE=$(df -Pm "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
@@ -448,22 +453,22 @@ run_install() {
 		[ -n "$RSHA" ] || fail "无法取得 rootfs SHA256"
 		task_finish verify 0 0 "3 个文件 SHA256 全部通过"
 
-		set_state running "刷写 p16 内核和 p28 系统（约数分钟，请勿断电）"
-		task_add flash "写入 $SYSNAME" "写 p16 内核与 p28 rootfs，保留 p17 过渡内核"
+		set_state running "刷写 p16 内核和 p29 系统（约数分钟，请勿断电）"
+		task_add flash "写入 $SYSNAME" "写 p16 内核与 p29 rootfs，保留 p17/p18/p27"
 		say "== 写内核到 p16（保留 p17）=="
 		if ! dd if="$WORK/$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
 			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
 			fail "写入 p16 内核失败"
 		fi
-		task_set flash running -1 0 0 0 "解压并写入 rootfs 到 p28（约数分钟，请勿断电）"
-		say "== 解压并写入 rootfs 到 p28 =="
-		if ! xz -dc "$WORK/$ROOTFS" | dd of=/dev/mmcblk0p28 bs=4M conv=fsync >>"$LOG" 2>&1; then
-			task_set flash failed -1 0 0 0 "写入 p28 rootfs 失败"
-			fail "写入 p28 rootfs 失败"
+		task_set flash running -1 0 0 0 "解压并写入 rootfs 到 p29（约数分钟，请勿断电）"
+		say "== 解压并写入 rootfs 到 p29 =="
+		if ! xz -dc "$WORK/$ROOTFS" | dd of=/dev/mmcblk0p29 bs=4M conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p29 rootfs 失败"
+			fail "写入 p29 rootfs 失败"
 		fi
 		sync
-		say "写入完成：p16 内核 + p28 rootfs（p17 未改动）"
-		task_finish flash 0 0 "$SYSNAME 已写入 p16/p28（p17 过渡内核保留）"
+		say "写入完成：p16 内核 + p29 rootfs（p17/p18/p27 未改动）"
+		task_finish flash 0 0 "$SYSNAME 已写入 p16/p29（p17 过渡内核与 p27 保留）"
 
 		task_add slot "切回启动槽 A" "把 bootconfig 的 firmware 槽位设为 0（p16）"
 		set_state running "切换下次启动到 p16"
@@ -476,30 +481,30 @@ run_install() {
 			fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
 		fi
 		task_finish slot 0 0 "bootconfig 已切回槽 A（下次从 p16 启动）"
-		say "已切回启动槽 A（p16），p17 过渡固件保持不变"
+		say "已切回启动槽 A（p16），p17+p27 过渡固件保持不变"
 
 		task_add cleanup "清理临时工作区" "删除下载缓存并卸载 $MNT"
 		set_state running "清理临时工作区"
 		rm -rf "$WORK" 2>/dev/null || true
 		sync
 		umount "$MNT" 2>/dev/null || true
-		task_finish cleanup 0 0 "已清理 p27 下载缓存并卸载 $MNT"
+		task_finish cleanup 0 0 "已清理 p28 下载缓存并卸载 $MNT"
 		set_state done "$SYSNAME 安装完成并已切回槽 A，请手动重启进入 p16 新系统"
 		say "===== $SYSNAME 全部完成，启动槽已设为 A（p16），未自动重启 ====="
 		return 0
 	fi
 
-	# IMWrt：p27 只保留 kmod packages；安装镜像放 /tmp，重启自动清空
+	# IMWrt：p28 只保留 kmod packages；安装镜像放 /tmp，重启自动清空
 	set_state running "准备 IMWrt 安装"
-	task_add work "准备 IMWrt 安装" "挂载 p27 并准备 /tmp 下载区"
-	MNT=$(mount_partition mmcblk0p27 /mnt/mmcblk0p27 work) || fail "p27 无法挂载"
+	task_add work "准备 IMWrt 安装" "挂载 p28 并准备 /tmp 下载区"
+	MNT=$(mount_partition mmcblk0p28 /mnt/mmcblk0p28 work) || fail "p28 无法挂载"
 	WORK=/tmp/fwinstaller-imwrt
 	rm -rf "$WORK" || fail "清理旧 /tmp 工作目录失败"
 	mkdir -p "$WORK" || fail "创建 $WORK 失败"
 	FREE=$(df -Pm /tmp 2>/dev/null | awk 'NR==2 {print $4}')
 	say "/tmp 可用空间: ${FREE:-unknown} MiB"
 	[ "${FREE:-0}" -ge 128 ] || fail "/tmp 可用空间不足 128MiB"
-	task_finish work 0 0 "p27 已挂载，/tmp 可用 ${FREE:-unknown} MiB"
+	task_finish work 0 0 "p28 已挂载，/tmp 可用 ${FREE:-unknown} MiB"
 	cd "$WORK" || fail "进入 $WORK 失败"
 
 	download_file "$SYSUM" "$BASE/$SYSUM" dl_sysupgrade
@@ -516,38 +521,73 @@ run_install() {
 	unzip -l "$WORK/$KMOD" >/dev/null 2>&1 || fail "kmod zip 无法读取或已损坏"
 	task_finish verify 0 0 "sysupgrade 与 kmod 包校验通过"
 
-	task_add extract "解压 kmod 到 p27" "解压到 /mnt/mmcblk0p27/，保留 packages/ 目录"
-	set_state running "解压 kmod 到 p27"
+	task_add extract "解压 kmod 到 p28" "解压到 /mnt/mmcblk0p28/，保留 packages/ 目录"
+	set_state running "解压 kmod 到 p28"
 	rm -rf "$MNT/packages"
 	say "解压 $KMOD -> $MNT/"
 	unzip -o -q "$WORK/$KMOD" -d "$MNT" || fail "kmod 解压失败"
-	[ -f "$MNT/packages/packages.adb" ] || fail "kmod 解压后缺少 /mnt/mmcblk0p27/packages/packages.adb"
+	[ -f "$MNT/packages/packages.adb" ] || fail "kmod 解压后缺少 /mnt/mmcblk0p28/packages/packages.adb"
 	APK_COUNT=$(ls "$MNT/packages"/*.apk 2>/dev/null | wc -l)
 	[ "${APK_COUNT:-0}" -gt 0 ] || fail "kmod 解压后没有 .apk 包"
 	say "kmod 已解压到 $MNT/packages（${APK_COUNT} 个 apk）"
 	sync
-	umount "$MNT" || fail "卸载 p27 失败"
-	task_finish extract 0 0 "kmod 已解压到 p27，保留 packages/（${APK_COUNT} 个 apk）"
+	task_finish extract 0 0 "kmod 已解压到 p28，保留 packages/（${APK_COUNT} 个 apk）"
+
+	task_add flash "写入 IMWrt 到 p16+p18" "解出 sysupgrade 的 kernel/root，直接写入 0:HLOS 与 rootfs"
+	set_state running "刷写 p16 内核和 p18 rootfs（请勿断电）"
+	say "== 解出 sysupgrade 中的 kernel/root（不依赖 sysupgrade 的分区选择）=="
+	BD=$(tar -tf "$WORK/$SYSUM" 2>/dev/null | sed -n 's#^\(sysupgrade-[^/]*/\)$#\1#p' | head -1)
+	[ -n "$BD" ] || BD=sysupgrade-jdcloud_re-ss-01/
+	EX="$MNT/.fwinstaller-extract"
+	rm -rf "$EX" && mkdir -p "$EX" || fail "创建 sysupgrade 解包目录失败"
+	tar -xf "$WORK/$SYSUM" -C "$EX" "${BD}kernel" "${BD}root" || fail "解包 sysupgrade kernel/root 失败"
+	KIMG="$EX/${BD}kernel"; RIMG="$EX/${BD}root"
+	[ -s "$KIMG" ] && [ -s "$RIMG" ] || fail "sysupgrade 解包后缺少 kernel 或 root"
+	ROOT_BYTES=$(wc -c < "$RIMG")
+	KERN_BYTES=$(wc -c < "$KIMG")
+	say "kernel=$KERN_BYTES bytes, root=$ROOT_BYTES bytes"
+	[ "$ROOT_BYTES" -gt 1048576 ] || fail "IMWrt root 镜像过小: $ROOT_BYTES"
+	P16_BYTES=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
+	P18_BYTES=$(( $(cat /sys/class/block/mmcblk0p18/size 2>/dev/null || echo 0) * 512 ))
+	[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "IMWrt kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
+	[ "$ROOT_BYTES" -le "$P18_BYTES" ] || fail "IMWrt root 超过 p18 容量: $ROOT_BYTES > $P18_BYTES"
+	# 先失效 p16 内核头，再写 p18 rootfs，最后写 p16 内核，避免中途断电后从半写镜像启动
+	dd if=/dev/zero of=/dev/mmcblk0p16 bs=512 count=8 conv=fsync >>"$LOG" 2>&1 || true
+	task_set flash running -1 0 0 0 "写入 IMWrt rootfs 到 p18（约数分钟，请勿断电）"
+	say "== 写 IMWrt root 到 p18（$ROOT_BYTES bytes）=="
+	if ! dd if="$RIMG" of=/dev/mmcblk0p18 bs=4M conv=fsync >>"$LOG" 2>&1; then
+		task_set flash failed -1 0 0 0 "写入 p18 rootfs 失败"
+		fail "写入 p18 rootfs 失败"
+	fi
+	# 与 OpenWrt emmc_upgrade_tar 一致：按 64KiB 对齐后在 rootfs 末尾清 8 个扇区，去掉旧 overlay 标记
+	RSECT=$(( (ROOT_BYTES + 511) / 512 ))
+	RALIGN=$(( (RSECT + 127) / 128 * 128 ))
+	dd if=/dev/zero of=/dev/mmcblk0p18 bs=512 seek="$RALIGN" count=8 conv=fsync >>"$LOG" 2>&1 || true
+	sync
+	task_set flash running -1 0 0 0 "写入 IMWrt 内核到 p16（请勿断电）"
+	say "== 写 IMWrt kernel 到 p16（$KERN_BYTES bytes，0:HLOS）=="
+	if ! dd if="$KIMG" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
+		task_set flash failed -1 0 0 0 "写入 p16 内核失败"
+		fail "写入 p16 内核失败"
+	fi
+	sync
+	rm -rf "$EX" 2>/dev/null || true
+	umount "$MNT" 2>/dev/null || say "警告: p28 卸载失败，重启后由 IMWrt fstab 重新挂载"
+	say "写入完成：p16 内核 + p18 rootfs（p17/p27 过渡固件保留，p28 kmod 源，p29 数据盘）"
+	task_finish flash 0 0 "IMWrt 已直接写入 p16 内核与 p18 rootfs（p27 未改动）"
 
 	task_add slot "切换启动槽到 A" "把 bootconfig 的 firmware 槽位设为 0（p16）"
 	set_state running "切换下次启动到 p16"
 	if [ ! -x /usr/sbin/fwgpt ] || ! /usr/sbin/fwgpt bootslot 0 >>"$LOG" 2>&1; then
 		task_set slot failed -1 0 0 0 "fwgpt bootslot 0 失败"
-		fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
+		set_state failed "IMWrt 已写入 p16+p18，但 bootconfig 仍指向槽 B；请进 U-Boot 切到槽 A"
+		fail "写入 bootconfig 槽 A 失败；IMWrt 已写入 p16+p18，请进 U-Boot 手动切回槽 A"
 	fi
 	task_finish slot 0 0 "bootconfig 已切回槽 A（下次从 p16 启动）"
-
-	set_state running "sysupgrade 刷写并自动重启（请勿断电）"
-	task_add flash "运行 sysupgrade" "写入 p16 内核和 rootfs 槽，完成后自动重启"
-	say "执行 sysupgrade -n -p --no-provisioning $WORK/$SYSUM"
-	if ! sysupgrade -n -p --no-provisioning "$WORK/$SYSUM"; then
-		/usr/sbin/fwgpt bootslot 1 >>"$LOG" 2>&1 || true
-		task_set flash failed -1 0 0 0 "sysupgrade 启动失败（已尝试恢复槽 B）"
-		fail "sysupgrade 启动失败"
-	fi
-	task_finish flash 0 0 "sysupgrade 已启动，系统将刷写 p16 与 rootfs 槽并自动重启"
-	set_state done "IMWrt ${VLABEL} 安装完成，系统正在自动刷写并重启"
-	say "===== IMWrt 安装完成，sysupgrade 将自动重启 ====="
+	rm -rf "$WORK" 2>/dev/null || true
+	set_state done "IMWrt ${VLABEL} 安装完成，即将自动重启进入槽 A"
+	say "===== IMWrt 安装完成，即将自动重启进入槽 A（p16+p18）====="
+	schedule_reboot
 }
 
 set_slot() {
@@ -557,8 +597,8 @@ set_slot() {
 	[ -x /usr/sbin/fwgpt ] || { echo "错误: 缺少 /usr/sbin/fwgpt"; return 1; }
 	out=$(/usr/sbin/fwgpt bootslot "$slot" 2>&1) || { echo "错误: 写入 bootconfig 失败: $out"; return 1; }
 	sync
-	label="A（p16 内核 + p28 rootfs）"
-	[ "$slot" = 0 ] || label="B（p17 内核 + p18 rootfs）"
+	label="A（p16 内核 + p18 rootfs；iNextOS 使用 p29）"
+	[ "$slot" = 0 ] || label="B（p17 内核 + p27 rootfs_1 过渡固件）"
 	echo "$out"
 	echo "已将默认启动槽固定为槽 $label"
 }

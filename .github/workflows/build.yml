@@ -178,8 +178,10 @@ jobs:
           grep -q 'loadTasks' "$FW_JS" && grep -q 'fwi-track' "$FW_JS" && grep -q 'fwi-slide' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少进度条渲染"; exit 1; }
           grep -q 'inextos-mainline' "$FW_BIN" && grep -q 'inextos_mainline_tag' "$FW_BIN" && grep -q 'leileia-bot/ax1800pro-iNextOS' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 iNextOS 主线测试版支持"; exit 1; }
           grep -q 'imwrt-yes' "$FW_BIN" && grep -q 'imwrt-no' "$FW_BIN" && grep -q 'imwrt_yes_tag' "$FW_BIN" && grep -q 'imwrt_no_tag' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 IMWrt 双变体支持"; exit 1; }
-          grep -q 'fwgpt adjust' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p27' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p28' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少自适应 GPT 或 p27/p28 格式化流程"; exit 1; }
+          grep -q 'fwgpt adjust' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p28' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少自适应 GPT 或 p28/p29 格式化流程"; exit 1; }
+          grep -q 'p29_sectors=' package/fwgpt/src/fwgpt.c || { echo "ERROR: fwgpt 仍按旧分区索引调整"; exit 1; }
           grep -q 'fwgpt bootslot 0' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少安装后自动切回槽 A 逻辑"; exit 1; }
+          grep -q 'of=/dev/mmcblk0p18' "$FW_BIN" && grep -q 'of=/dev/mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少 IMWrt p16+p18 或 iNextOS p16+p29 直接写入逻辑"; exit 1; }
           grep -q 'inextos-mainline' "$FW_JS" && grep -q 'imwrt-yes' "$FW_JS" && grep -q 'imwrt-no' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }
           ! grep -qi 'fnos' "$FW_BIN" "$FW_JS" || { echo "ERROR: fwinstaller 仍包含已删除的 fnOS 支持"; exit 1; }
@@ -443,11 +445,11 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
           - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}，FIT 12MiB 槽，保留 BTF/eBPF/KPROBES，供 DaeStudio dae CO-RE 使用）
-          - 定位：双启动槽 B（p17 内核 + p18 rootfs_1）过渡固件；内置「服务 → 固件安装器」，保留 GPT 分区安装能力：
-            1) 按实际 eMMC 容量生成并写入兼容 GPT（p1–p27 固定，p27=3GiB；p28 自动填满剩余空间，适配 64G/128G/256G），手动重启后仍进入本固件；
-            2) 选择 iNextOS 主线测试版或 IMWrt WiFi-YES/WiFi-NO 并点击「刷入此版本」。每次安装先格式化 p27 和 p28：
-               - iNextOS：下载并写入 p16 内核和 p28 rootfs（保留 p17 过渡内核），完成后自动把 bootconfig 切回槽 A，p27 工作区清理，手动重启；
-               - IMWrt：下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p27/（保留 packages/），切回槽 A 后由 sysupgrade 刷写并自动重启；p28 保持空数据盘。
+          - 定位：双启动槽 B（p17 内核 + p27 rootfs_1）过渡固件；p18 空出留给 IMWrt / 普通固件 rootfs；内置「服务 → 固件安装器」，保留 GPT 分区安装能力：
+            1) 按实际 eMMC 容量生成并写入兼容 GPT（p1–p26 固定，p27=1GiB 过渡固件，p28=3GiB 下载/kmod；p29 自动填满剩余空间，适配 64G/128G/256G），手动重启后仍进入本固件；
+            2) 选择 iNextOS 主线测试版或 IMWrt WiFi-YES/WiFi-NO 并点击「刷入此版本」。每次安装先格式化 p28 和 p29：
+               - iNextOS：下载并写入 p16 内核和 p29 rootfs（保留 p17/p18/p27），完成后自动把 bootconfig 切回槽 A，p28 工作区清理，手动重启；
+               - IMWrt：下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/（保留 packages/），解出 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，再切回槽 A 并自动重启；p29 保持空数据盘，p27 过渡固件保留。
           - 固件安装器进度条：格式化、逐文件下载、校验、解压与刷写逐步显示进度卡片，下载实时显示百分比、大小、速度与耗时，原始日志折叠保留。
           - 仅支持 iNextOS 主线测试版与 IMWrt（WiFi-YES / WiFi-NO）；旧稳定版/快照版与 fnOS 已停止维护并移除入口。
           - 主题：luci-theme-vantage v${PLUGIN_VANTAGE_VERSION}；无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。

@@ -14,7 +14,7 @@ define Package/fwgpt
 endef
 
 define Package/fwgpt/description
-  Resize the AX1800 Pro iNextOS/IMWrt p28 partition to the actual eMMC size and emit valid primary/backup GPT.
+  Resize the AX1800 Pro iNextOS/IMWrt p29 partition to the actual eMMC size and emit valid primary/backup GPT.
 endef
 
 define Build/Prepare

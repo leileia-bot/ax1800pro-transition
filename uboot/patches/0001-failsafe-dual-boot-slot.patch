@@ -42,7 +42,7 @@ index 97e8cddc..41b5848d 100644
 +#define GPT_SECTOR_SIZE 512U
 +#define GPT_MAIN_SECTORS 34U
 +#define GPT_BACKUP_SECTORS 33U
-+#define GPT_ENTRY_INDEX_P28 27U
++#define GPT_ENTRY_INDEX_P29 28U
 +#define GPT_RESERVED_TAIL_SECTORS 34U
 +
 +static u8 gpt_main_img[GPT_MAIN_SECTORS * GPT_SECTOR_SIZE]
@@ -50,8 +50,8 @@ index 97e8cddc..41b5848d 100644
 +static u8 gpt_backup_img[GPT_BACKUP_SECTORS * GPT_SECTOR_SIZE]
 +	__attribute__((aligned(512)));
 +static ulong gpt_total_sectors;
-+static u64 gpt_p28_start;
-+static u64 gpt_p28_last;
++static u64 gpt_p29_start;
++static u64 gpt_p29_last;
 +
  static char info[666];
  static char resp[888];
@@ -134,7 +134,7 @@ index 97e8cddc..41b5848d 100644
 +
 +/*
 + * Adapt the uploaded transition GPT template to the actual eMMC capacity:
-+ * keep p1..p27 unchanged, stretch p28 to last usable LBA (N - 34), fix the
++ * keep p1..p28 unchanged, stretch p29 to last usable LBA (N - 34), fix the
 + * protective MBR, and build matching primary + backup GPT images.
 + */
 +static int gpt_prepare_images(const void *data_addr, ulong data_size)
@@ -142,9 +142,9 @@ index 97e8cddc..41b5848d 100644
  	block_dev_desc_t *mmc_dev;
 -    ulong data_size_blocks;
 +	const u8 *tmpl = data_addr;
-+	const u8 *tmpl_hdr, *tmpl_entries, *entry28;
++	const u8 *tmpl_hdr, *tmpl_entries, *entry29;
 +	u32 header_size, num_entries, entry_size, entries_crc;
-+	u64 first_usable, p28_start, last_usable;
++	u64 first_usable, p29_start, last_usable;
 +	u64 total64;
 +	ulong total_sectors;
 +	size_t entries_len;
@@ -185,7 +185,7 @@ index 97e8cddc..41b5848d 100644
 +	entry_size = gpt_rd32(tmpl_hdr + 84);
 +	first_usable = gpt_rd64(tmpl_hdr + 40);
 +	if (header_size < 92 || header_size > GPT_SECTOR_SIZE ||
-+	    entry_size != 128 || num_entries <= GPT_ENTRY_INDEX_P28 ||
++	    entry_size != 128 || num_entries <= GPT_ENTRY_INDEX_P29 ||
 +	    num_entries > 128) {
 +		handle_invalid_gpt_template("unsupported GPT geometry");
 +		return RET_FAILURE;
@@ -197,18 +197,18 @@ index 97e8cddc..41b5848d 100644
 +		return RET_FAILURE;
 +	}
 +	tmpl_entries = tmpl + 2 * GPT_SECTOR_SIZE;
-+	entry28 = tmpl_entries + GPT_ENTRY_INDEX_P28 * entry_size;
++	entry29 = tmpl_entries + GPT_ENTRY_INDEX_P29 * entry_size;
 +	for (i = 0; i < 16; i++) {
-+		if (entry28[i])
++		if (entry29[i])
 +			break;
 +	}
 +	if (i == 16) {
-+		handle_invalid_gpt_template("p28 entry is empty");
++		handle_invalid_gpt_template("p29 entry is empty");
 +		return RET_FAILURE;
 +	}
-+	p28_start = gpt_rd64(entry28 + 32);
-+	if (total64 <= GPT_RESERVED_TAIL_SECTORS + p28_start + 2048ULL) {
-+		handle_invalid_gpt_template("eMMC too small for p27/p28 layout");
++	p29_start = gpt_rd64(entry29 + 32);
++	if (total64 <= GPT_RESERVED_TAIL_SECTORS + p29_start + 2048ULL) {
++		handle_invalid_gpt_template("eMMC too small for p28/p29 layout");
 +		return RET_FAILURE;
 +	}
 +	last_usable = total64 - GPT_RESERVED_TAIL_SECTORS;
@@ -224,7 +224,7 @@ index 97e8cddc..41b5848d 100644
 +	memcpy(gpt_main_img + GPT_SECTOR_SIZE, tmpl_hdr, header_size);
 +	memcpy(gpt_main_img + 2 * GPT_SECTOR_SIZE, tmpl_entries, entries_len);
 +	gpt_wr64(gpt_main_img + 2 * GPT_SECTOR_SIZE +
-+		 GPT_ENTRY_INDEX_P28 * entry_size + 40, last_usable);
++		 GPT_ENTRY_INDEX_P29 * entry_size + 40, last_usable);
 +	entries_crc = crc32(0, gpt_main_img + 2 * GPT_SECTOR_SIZE, entries_len);
 +	gpt_set_header(gpt_main_img + GPT_SECTOR_SIZE, 1, total64 - 1,
 +		       first_usable, last_usable, 2, entries_crc, header_size);
@@ -239,14 +239,14 @@ index 97e8cddc..41b5848d 100644
 +		       total64 - GPT_BACKUP_SECTORS, entries_crc, header_size);
 +
 +	gpt_total_sectors = total_sectors;
-+	gpt_p28_start = p28_start;
-+	gpt_p28_last = last_usable;
-+	printf("GPT: adapted to eMMC %lu sectors (%llu MiB), p28 %llu..%llu (%llu sectors)\n",
++	gpt_p29_start = p29_start;
++	gpt_p29_last = last_usable;
++	printf("GPT: adapted to eMMC %lu sectors (%llu MiB), p29 %llu..%llu (%llu sectors)\n",
 +	       total_sectors,
 +	       (unsigned long long)total_sectors * GPT_SECTOR_SIZE / (1024 * 1024),
-+	       (unsigned long long)gpt_p28_start,
-+	       (unsigned long long)gpt_p28_last,
-+	       (unsigned long long)(gpt_p28_last - gpt_p28_start + 1));
++	       (unsigned long long)gpt_p29_start,
++	       (unsigned long long)gpt_p29_last,
++	       (unsigned long long)(gpt_p29_last - gpt_p29_start + 1));
 +	return RET_SUCCESS;
 +}
 +
@@ -457,7 +457,7 @@ index 00000000..69276984
 +            html += '<p style="margin:10px 0 4px;">刷写目标：</p>';
 +            html += '<select id="uboot-target-slot" style="padding:8px;width:100%;max-width:420px;border:1px solid #bbb;border-radius:6px;background:#fff;color:#111;">';
 +            html += '<option value="0">槽 A（0:HLOS / rootfs，p16 内核）</option>';
-+            html += '<option value="1">槽 B（0:HLOS_1 / rootfs_1，p17 内核）</option>';
++            html += '<option value="1">槽 B（0:HLOS_1 / rootfs_1，p17+p27 过渡固件）</option>';
 +            html += '</select>';
 +            html += '<p style="margin:8px 0;font-size:13px;opacity:.85;">刷到槽 B 会写入 0:HLOS_1 和 rootfs_1，用于 p17 的过渡固件；刷写成功后该槽会自动设为下次启动项。</p>';
 +        }

@@ -1,15 +1,16 @@
 AX1800 Pro eMMC GPT（双启动布局，容量自适应，64G / 128G / 256G 均可）
 - p1..p15：保持不变（含 p14 APPSBL_1、p15 ART）
-- p16 0:HLOS：16418..147489，64MiB（槽 A 内核，iNextOS FIT）
+- p16 0:HLOS：16418..147489，64MiB（槽 A 内核）
 - p17 0:HLOS_1：147490..278561，64MiB（槽 B 内核，过渡固件）
-- p18 rootfs_1：278562..4247585，1938MiB（槽 B rootfs，ax1800pro-transition 过渡固件）
+- p18 rootfs：278562..4247585，1938MiB（槽 A rootfs，留给 IMWrt / 普通固件 sysupgrade，当前空着）
 - p19 0:WIFIFW：4247586..4255777，4MiB（不变）
-- p20 rootfs：4255778..4378657，60MiB（原 rootfs_1 改名互换，槽 A rootfs 名称）
+- p20 rootfs_legacy：4255778..4378657，60MiB（原 rootfs 位置保留，不再作为普通固件目标）
 - p21..p26：保持不变
-- p27 UserData：6273024..12564479，固定 3GiB（6,291,456 sectors），用于下载工作区与 IMWrt kmod 离线源
-- p28 rootfs：12566528..(实际总扇区 N - 34)，大小 = N - 12,566,561 sectors
-  - 256G 机器 N=483,328,000：p28=470,761,439 sectors（约 224.48GiB）
-  - 64G / 128G 机器：写入 GPT 时由 /usr/sbin/fwgpt 按实际 N 自动收缩，p1..p27 不变
+- p27 rootfs_1：6273024..8370175，固定 1GiB（2,097,152 sectors），槽 B 过渡固件 rootfs；U-Boot slot B 按分区名 rootfs_1 启动
+- p28 UserData：8370176..14661631，固定 3GiB（6,291,456 sectors），用于下载工作区与 IMWrt kmod 离线源
+- p29 rootfs_large：14661632..(实际总扇区 N - 34)，大小 = N - 14,661,665 sectors
+  - 256G 机器 N=483,328,000：p29=468,666,335 sectors（约 223.48GiB）
+  - 64G / 128G 机器：写入 GPT 时由 /usr/sbin/fwgpt 按实际 N 自动收缩，p1..p28 不变
 - 主 GPT：写入 LBA 0..33（34 sectors）
 - 盘尾备份 GPT：写入 LBA N-33..N-1（33 sectors）
-- 模板：gpt.bin（提供 p1..p28 条目与 p28 起始；运行时由 fwgpt 修改 p28 结束 LBA 并重算 CRC）
+- 模板：gpt.bin（提供 p1..p29 条目与 p29 起始；运行时由 fwgpt 修改 p29 结束 LBA 并重算 CRC）
