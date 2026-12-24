@@ -451,11 +451,21 @@ run_install() {
 		done
 		RSHA=$(awk -v f="$ROOTFS" '$2 == f { print $1; exit }' "$SUMS")
 		[ -n "$RSHA" ] || fail "无法取得 rootfs SHA256"
-		task_finish verify 0 0 "3 个文件 SHA256 全部通过"
+		# 防止拿到旧 p28 布局的 iNextOS Release（其 rootfs 会被写进 p29 导致无法启动）
+		if ! grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$WORK/$SCRIPT" || \
+		   ! grep -Fq 'of=/dev/mmcblk0p29' "$WORK/$SCRIPT" || \
+		   grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$WORK/$SCRIPT"; then
+			task_set verify failed -1 0 0 0 "iNextOS Release 布局不匹配（不是 p29 rootfs 布局）"
+			fail "iNextOS Release 仍是旧 p28 布局（install-to-emmc.sh 未切到 p29），拒绝安装；请等待新版 Release"
+		fi
+		task_finish verify 0 0 "3 个文件 SHA256 与 p29 布局校验全部通过"
 
 		set_state running "刷写 p16 内核和 p29 系统（约数分钟，请勿断电）"
 		task_add flash "写入 $SYSNAME" "写 p16 内核与 p29 rootfs，保留 p17/p18/p27"
 		say "== 写内核到 p16（保留 p17）=="
+		P16_BYTES=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
+		KERN_BYTES=$(wc -c < "$WORK/$KERNEL")
+		[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "iNextOS kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
 		if ! dd if="$WORK/$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
 			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
 			fail "写入 p16 内核失败"

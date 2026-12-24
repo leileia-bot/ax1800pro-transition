@@ -39,7 +39,7 @@
 2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT p29 结束扇区；只需使用 `ax1800pro-transition` 的双启动布局 GPT 模板，不要上传旧布局或其他项目的 GPT。**U-Boot 与 GPT 必须成对：刷入新 GPT 后必须同步刷入配套的新版双启动 U-Boot。**
 3. **准备文件**（全部来自 `ax1800pro-transition`）：
    - GPT 模板：`gpt-inextos-template.bin`（上传后由 U-Boot 或过渡固件安装器按本机容量自动生成主/备 GPT，不发布固定容量成品）。
-   - U-Boot：`uboot-ax1800pro-dualboot-*.bin`。
+   - U-Boot：`uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin`（Release Tag 为 `uboot-ax1800pro-dualboot-*`）。
    - 过渡固件：`transition-ax1800pro-factory.bin`（首次刷入）或 `transition-ax1800pro-sysupgrade.bin`（已有过渡固件升级）。
 4. **网络与断电**：电脑网线接 LAN 口；刷写 GPT、U-Boot、过渡固件期间严禁断电或拔线。
 5. 写入新 GPT 会改变 p27～p29 分区布局，p27/p28/p29 原有数据会失效；p18 保留给普通固件/IMWrt rootfs，内容不迁移。
@@ -58,12 +58,12 @@
 ### 第二步：更新双启动 U-Boot
 
 1. 仍在 `http://192.168.1.1` 的 U-Boot Web failsafe 页面，进入 **U-Boot 升级/固件升级**入口（具体按钮以当前 U-Boot 页面为准）。
-2. 选择 `build-uboot` Release 的 `uboot-ax1800pro-dualboot-*.bin` 上传并刷写。U-Boot 会同时更新 `0:APPSBL` 与 `0:APPSBL_1` 两份引导，确保双启动槽一致。
+2. 选择 `build-uboot` Release 的 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin` 上传并刷写。U-Boot 会同时更新 `0:APPSBL` 与 `0:APPSBL_1` 两份引导，确保双启动槽一致。
 3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位进入新 U-Boot Web failsafe。
 4. 验证新 U-Boot：
    - 首页/固件页应出现「U-Boot 双启动」卡片，显示当前启动槽和切换按钮；
    - 固件升级页出现刷写目标槽选择（槽 A / 槽 B），并显示槽用途说明（槽 A 给普通固件/IMWrt，槽 B 仅给过渡固件）；
-   - 若看不到卡片，说明刷入的不是 `uboot-ax1800pro-dualboot-*` 或仍运行旧 U-Boot，重新确认文件后重刷。
+   - 若看不到卡片，说明刷入的不是 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin`（Release `uboot-ax1800pro-dualboot-*`）或仍运行旧 U-Boot，重新确认文件后重刷。
    - **U-Boot 与 GPT 是一套的**：如果第一步刷入了新布局 GPT，这一步必须刷配套新版 U-Boot；旧 U-Boot 不认识新 p29 布局。
 5. 此时按新 GPT 的槽位定义：**槽 A = `0:HLOS`（p16）+ `rootfs`（p18，普通固件/IMWrt）；槽 B = `0:HLOS_1`（p17）+ `rootfs_1`（p27，过渡固件）**。过渡固件放槽 B；iNextOS 使用槽 A 的 p16 内核，其内核命令行固定 `root=/dev/mmcblk0p29`，根文件系统始终是 p29。
    - **普通固件只用槽 A**：其他 OpenWrt/ImmortalWrt 固件请通过 U-Boot Web 刷到槽 A（写 p16+p18 并绑定 bootconfig=0）；槽 B 仅用于过渡固件，普通固件误选槽 B 会覆盖 p17+p27 过渡环境。
@@ -89,7 +89,7 @@
 过渡固件启动并联网后，进入 **服务 → 固件安装器**：
 
 1. 若尚未写入/确认 GPT，先点击 **「1. 刷入 GPT（iNextOS / IMWrt 共用）」**，按实际 eMMC 容量生成并写入主/备 GPT；完成后手动重启回过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
-2. iNextOS：选择 **iNextOS 主线测试版**，点击 **「2. 刷入此版本」**。安装器会格式化 p28/p29，下载并校验 `leileia-bot/ax1800pro-iNextOS` 最新 Release，写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS，不需要再进 U-Boot 切槽。
+2. iNextOS：选择 **iNextOS 主线测试版**，点击 **「2. 刷入此版本」**。安装器会格式化 p28/p29，下载并校验 `leileia-bot/ax1800pro-iNextOS` 最新 Release（同时校验其 `install-to-emmc.sh` 为 p29 布局，旧 p28 布局 Release 会被拒绝），写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS，不需要再进 U-Boot 切槽。
 3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「2. 刷入此版本」**；见下一节「IMWrt 单独说明」。
 4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS 安装后手动重启；IMWrt 写入 p16+p18 后自动切换槽 A 并重启。
 
@@ -115,7 +115,7 @@ sync
 IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器** 完成，但安装行为与 iNextOS 不同：
 
 - 入口选择 **IMWrt WiFi-YES** 或 **IMWrt WiFi-NO**，安装器会自动取 `ax1800pro-IMWrt` 对应变体的最新时间戳 Release。
-- 安装器先格式化 p28 和 p29，再下载 sysupgrade 与同批 `kmod-*.zip`，解压 kmod 到 `/mnt/mmcblk0p28/` 根目录（保留 `packages/`，供开机后的 `file:///mnt/mmcblk0p28/packages/packages.adb` 本地离线源使用）。
+- 安装器先格式化 p28 和 p29，再下载 sysupgrade 与同批 `kmod-*.zip`，解压 kmod 到 `/mnt/mmcblk0p28/` 根目录（先清空旧 `packages/` 再解压，供开机后的 `file:///mnt/mmcblk0p28/packages/packages.adb` 本地离线源使用）。
 - 安装器把该 sysupgrade 包解包，取出其中的 `kernel` 与 `root` 直接写入 p16 内核槽和 p18 rootfs 槽（不依赖 `sysupgrade` 的分区选择），写完后再用 `fwgpt bootslot 0` 把启动槽切回槽 A 并**自动重启**；p29 保持为空 ext4 数据盘，开机自动挂载到 `/mnt/mmcblk0p29`，p27 过渡固件保持不动。
 - 变体差异、首次使用配置、kmod 离线源和构建细节见 [`ax1800pro-IMWrt`](https://github.com/leileia-bot/ax1800pro-IMWrt) 仓库 README。
 
@@ -145,7 +145,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
 - 每次安装目标系统前都会先格式化 p28 和 p29；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
 - `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本信息写入 `build-versions.txt` 和 Release 说明。
-- 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro-initramfs.itb`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
+- 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro.manifest`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`（构建配置未启用 initramfs，不发布 initramfs.itb）。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
 
 ## GPT 分区工作流
 

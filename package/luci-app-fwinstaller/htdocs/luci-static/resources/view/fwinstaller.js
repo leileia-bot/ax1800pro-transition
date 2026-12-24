@@ -310,7 +310,7 @@ return view.extend({
 			var realTag = ver || '';
 			var msg;
 			if (sys.indexOf('imwrt-') === 0) {
-				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29；下载 sysupgrade 与同批 kmod；把 kmod 解压到 /mnt/mmcblk0p28/（保留 packages/）；再把 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，完成后自动重启。p27 过渡固件保留，刷写期间请勿断电。';
+				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29；下载 sysupgrade 与同批 kmod；把 kmod 解压到 /mnt/mmcblk0p28/（覆盖旧 packages/）；再把 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，完成后自动重启。p27 过渡固件保留，刷写期间请勿断电。';
 			} else {
 				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29；下载 Release 并覆盖 p16 内核和 p29 系统；不会修改 p18/p27 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。';
 			}
@@ -385,7 +385,7 @@ return view.extend({
 		function imwrtCard(rows) {
 			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
 				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, 'IMWrt 系列'),
-				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.55;' }, '共用上方 GPT：p28 3GiB 离线 kmod 源，p29 剩余空间数据盘（系统启动后自动挂载）。p27 过渡固件保留，p18 为普通固件 rootfs 目标。每次安装先格式化 p28/p29；下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/ 并保留 packages/；再解出 kernel/root 直接写入 p16+p18，完成后自动重启。'),
+				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.55;' }, '共用上方 GPT：p28 3GiB 离线 kmod 源，p29 剩余空间数据盘（系统启动后自动挂载）。p27 过渡固件保留，p18 为普通固件 rootfs 目标。每次安装先格式化 p28/p29；下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/ 并覆盖旧 packages/；再解出 kernel/root 直接写入 p16+p18，完成后自动重启。'),
 				E('div', { 'style': 'font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:6px;padding:8px 10px;margin-bottom:4px;line-height:1.5;' }, '如尚未写入兼容 GPT，请先点上方「1. 刷入 GPT」并重启。')
 			].concat(rows));
 		}
