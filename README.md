@@ -7,12 +7,10 @@
 | 仓库 | 职责 |
 | --- | --- |
 | **ax1800pro-transition（本仓库）** | 构建双启动 U-Boot、过渡/维护固件、GPT 分区模板与 `fwgpt` 工具；统一维护刷机流程 |
-| ax1800pro-iNextOS | 只构建 iNextOS 6.12 稳定版固件资产（内核 + rootfs + 模块） |
-| ax1800pro-iNextOS-edge | 只构建 iNextOS 6.18 快照版固件资产 |
-| ax1800pro-iNextOS-mainline | 只构建 iNextOS 主线内核测试版资产 |
+| ax1800pro-iNextOS | 只构建 iNextOS 主线测试版固件资产（主线 Linux 6.18，内核 + rootfs + 模块） |
 | ax1800pro-IMWrt | 只构建 IMWrt 固件（WiFi-YES / WiFi-NO）与同批 kmod |
 
-**刷固件流程统一以本仓库为准**：其他仓库的 Release 只提供可刷写的固件文件，不再各自维护独立刷机步骤；iNextOS 各版本在过渡固件的「服务 → 固件安装器」中在线选择和刷写。
+**刷固件流程统一以本仓库为准**：其他仓库的 Release 只提供可刷写的固件文件，不再各自维护独立刷机步骤；iNextOS 主线测试版在过渡固件的「服务 → 固件安装器」中在线选择和刷写。
 
 ## 工作流与发布家族
 
@@ -89,7 +87,7 @@
 过渡固件启动并联网后，进入 **服务 → 固件安装器**：
 
 1. 若尚未写入/确认 GPT，先点击 **「1. 刷入 GPT（iNextOS / IMWrt 共用）」**，按实际 eMMC 容量生成并写入主/备 GPT；完成后手动重启回过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
-2. iNextOS：选择 **iNextOS 6.12 稳定版** 或 **6.18 快照版**，点击 **「2. 刷入此版本」**。安装器会格式化 p27/p28，下载并校验对应仓库最新 Release，写入 p16 内核和 p28 rootfs，**保留 p17 过渡内核**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS，不需要再进 U-Boot 切槽。
+2. iNextOS：选择 **iNextOS 主线测试版**，点击 **「2. 刷入此版本」**。安装器会格式化 p27/p28，下载并校验 `leileia-bot/ax1800pro-iNextOS` 最新 Release，写入 p16 内核和 p28 rootfs，**保留 p17 过渡内核**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS，不需要再进 U-Boot 切槽。
 3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「2. 刷入此版本」**；见下一节「IMWrt 单独说明」。
 4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS 安装后手动重启；IMWrt 由 sysupgrade 自动重启。
 
@@ -125,7 +123,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 /usr/sbin/fwinstaller status
 /usr/sbin/fwinstaller gpt inextos
 # 手动 reboot 回到过渡固件
-/usr/sbin/fwinstaller start inextos-612   # 或 inextos-618
+/usr/sbin/fwinstaller start inextos-mainline
 /usr/sbin/fwinstaller start imwrt-yes     # 或 imwrt-no；默认取最新时间戳 Release
 # iNextOS：手动 reboot 进入目标系统；IMWrt：sysupgrade 自动重启
 ```
@@ -143,7 +141,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 基于 OpenWrt `openwrt-25.12` 最新 6.12 内核与亚瑟 DTS，保留 BTF/eBPF/KPROBES。
 - 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite。
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
-- 每次安装目标系统前都会先格式化 p27 和 p28；支持 iNextOS 6.12 稳定版、iNextOS 6.18 快照版、IMWrt WiFi-YES / WiFi-NO。
+- 每次安装目标系统前都会先格式化 p27 和 p28；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
 - `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro-initramfs.itb`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
 
@@ -156,7 +154,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 ## 固件安装界面启动槽控制
 
-> 「固件安装器」的 iNextOS 系列现已包含 **iNextOS mainline 主线测试版**（`leileia-bot/ax1800pro-iNextOS-mainline`），与 6.12 稳定版、6.18 快照版共用 p27/p28 布局，同样只写 p16+p28 并保留槽 B。
+> 「固件安装器」的 iNextOS 系列只保留 **iNextOS 主线测试版**（`leileia-bot/ax1800pro-iNextOS`），使用 p27/p28 布局，只写 p16+p28 并保留槽 B。
 
 
 过渡固件 LuCI 的“过渡固件安装器”页面新增“启动槽与重启”卡片：

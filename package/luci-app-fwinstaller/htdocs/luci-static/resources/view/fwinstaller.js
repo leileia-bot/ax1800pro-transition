@@ -112,9 +112,9 @@ function fmtDuration(sec) {
 return view.extend({
 	render: function() {
 		var statusEl, stepEl, layoutEl, kernelEl, logEl, taskListEl, emptyEl, resultEl, logDetails;
-		var btnGpt, btnInx612Fw, btnInxMainlineFw, btnInx618Fw, btnFnFw, btnImwrtYesFw, btnImwrtNoFw;
+		var btnGpt, btnInxMainlineFw, btnFnFw, btnImwrtYesFw, btnImwrtNoFw;
 		var btnReboot, btnBootA, btnBootB, btnPinA, btnPinB;
-		var tagInx612, tagInxMainline, tagInx618, tagFn, tagImwrtYes, tagImwrtNo;
+		var tagInxMainline, tagFn, tagImwrtYes, tagImwrtNo;
 		var taskNodes = {}, currentJobKey = null;
 
 		function applyStatus(st) {
@@ -129,16 +129,12 @@ return view.extend({
 			if (stepEl) stepEl.textContent = st.step || '等待操作';
 			if (layoutEl) layoutEl.textContent = layoutLabel(layout, st);
 			if (kernelEl) kernelEl.textContent = st.kernel || '';
-			if (tagInx612) tagInx612.textContent = st.inextos_612_tag || 'latest';
 			if (tagInxMainline) tagInxMainline.textContent = st.inextos_mainline_tag || 'latest';
-			if (tagInx618) tagInx618.textContent = st.inextos_618_tag || 'latest';
 			if (tagFn) tagFn.textContent = st.fnos_tag || '暂无可用 Release';
 			if (tagImwrtYes) tagImwrtYes.textContent = st.imwrt_yes_tag || '暂无可用 Release';
 			if (tagImwrtNo) tagImwrtNo.textContent = st.imwrt_no_tag || '暂无可用 Release';
 			if (btnGpt) btnGpt.disabled = busy;
-			if (btnInx612Fw) btnInx612Fw.disabled = busy || !ready;
 			if (btnInxMainlineFw) btnInxMainlineFw.disabled = busy || !ready || !st.inextos_mainline_tag;
-			if (btnInx618Fw) btnInx618Fw.disabled = busy || !ready;
 			if (btnFnFw) btnFnFw.disabled = busy || !ready || !st.fnos_tag;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = busy || !ready || !st.imwrt_yes_tag;
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = busy || !ready || !st.imwrt_no_tag;
@@ -294,9 +290,8 @@ return view.extend({
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
 			if (sys === 'imwrt-no') return 'IMWrt WiFi-NO';
 			if (sys === 'fnos') return 'FNOS 主线测试版';
-			if (sys === 'inextos-mainline') return 'iNextOS mainline 主线测试版';
-			var is618 = sys.indexOf('-618') > 0;
-			return 'iNextOS' + (is618 ? ' 6.18 快照版' : ' 6.12 稳定版');
+			if (sys === 'inextos-mainline' || sys.indexOf('inextos') === 0) return 'iNextOS 主线测试版';
+			return sys;
 		}
 		function startFw(sys, tag) {
 			var name = fwName(sys);
@@ -410,24 +405,18 @@ return view.extend({
 			var root = E('div', { 'class': 'cbi-map' }, [
 				E('style', {}, TASK_CSS),
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
-				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p18 rootfs。支持 iNextOS 6.12/6.18/主线测试版、FNOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 与 FNOS 写入 p16+p28（保留 p17），IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
+				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p18 rootfs。支持 iNextOS 主线测试版、FNOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 与 FNOS 写入 p16+p28（保留 p17），IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
 					E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ])
 				]),
 				slotCard(),
-				systemCard('inextos', 'iNextOS 系列', 'GPT 布局：p27 3GiB 下载暂存区 + p28 剩余空间 ext4 rootfs（64/128/256G 自适应）。每次刷写先格式化 p27/p28；6.12 稳定版与 6.18 快照版共用此 GPT。',
+				systemCard('inextos', 'iNextOS 主线测试版', 'GPT 布局：p27 3GiB 下载暂存区 + p28 剩余空间 ext4 rootfs（64/128/256G 自适应）。每次刷写先格式化 p27/p28；只维护主线测试版。',
 					function(el) { btnGpt = el; },
 					[
-						versionRow('inextos-612', 'iNextOS 6.12 稳定版', '稳定版', 'background:#dcfce7;color:#166534;',
-							'基于 OpenWrt openwrt-25.12 与 Linux 6.12，叠加 iNextOS K50S ARM64 镜像与 DaeStudio，含已验证的 WiFi 兼容修复；稳定优先，适合日常使用。每月 1 日 08:00（北京时间）自动构建，只保留最新 Release。',
-							function(el) { tagInx612 = el; }, function(el) { btnInx612Fw = el; }),
-						versionRow('inextos-618', 'iNextOS 6.18 快照版', '快照版', 'background:#fef3c7;color:#92400e;',
-							'基于 OpenWrt master 与 Linux 6.18，全量内核和 kmod 跟随上游快照；含原生 Debian hostapd 与完整 HT/VHT/HE 参数修复、roceos Web WiFi 管理兼容，适合尝鲜和验证新内核。每 7 天（每周一 08:00 北京时间）自动构建，只保留最新 Release。',
-							function(el) { tagInx618 = el; }, function(el) { btnInx618Fw = el; }),
-						versionRow('inextos-mainline', 'iNextOS mainline 主线测试版', '主线测试', 'background:#ede9fe;color:#5b21b6;',
-							'基于 kernel.org 主线 Linux 6.18 与 iNextOS Debian 13 rootfs，独立于 OpenWrt 内核构建；板级补丁与 ath11k 固件已固化，属实验性测试版，遇到驱动/网络/WiFi 异常请保留日志继续迭代。',
+						versionRow('inextos-mainline', 'iNextOS 主线测试版', '主线测试', 'background:#ede9fe;color:#5b21b6;',
+							'基于 kernel.org 主线 Linux 6.18 与 iNextOS Debian 13 rootfs，独立于 OpenWrt 内核构建；板级补丁、ath11k 2.5 固件、L2TP 与 rootfs 修复已固化，属实验性测试版，遇到驱动/网络/WiFi 异常请保留日志继续迭代。',
 							function(el) { tagInxMainline = el; }, function(el) { btnInxMainlineFw = el; })
 					]
 				),
