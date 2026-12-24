@@ -113,7 +113,7 @@ return view.extend({
 	render: function() {
 		var statusEl, stepEl, layoutEl, kernelEl, logEl, taskListEl, emptyEl, resultEl, logDetails;
 		var btnGpt, btnInxMainlineFw, btnFnFw, btnImwrtYesFw, btnImwrtNoFw;
-		var btnReboot, btnBootA, btnBootB, btnPinA, btnPinB;
+		var btnRefreshTags, btnReboot, btnBootA, btnBootB, btnPinA, btnPinB;
 		var tagInxMainline, tagFn, tagImwrtYes, tagImwrtNo;
 		var taskNodes = {}, currentJobKey = null;
 
@@ -134,6 +134,7 @@ return view.extend({
 			if (tagImwrtYes) tagImwrtYes.textContent = st.imwrt_yes_tag || '暂无可用 Release';
 			if (tagImwrtNo) tagImwrtNo.textContent = st.imwrt_no_tag || '暂无可用 Release';
 			if (btnGpt) btnGpt.disabled = busy;
+			if (btnRefreshTags) btnRefreshTags.disabled = busy;
 			if (btnInxMainlineFw) btnInxMainlineFw.disabled = busy || !ready || !st.inextos_mainline_tag;
 			if (btnFnFw) btnFnFw.disabled = busy || !ready || !st.fnos_tag;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = busy || !ready || !st.imwrt_yes_tag;
@@ -276,6 +277,20 @@ return view.extend({
 			});
 		}
 
+		function refreshTags() {
+			if (btnRefreshTags) btnRefreshTags.disabled = true;
+			if (stepEl) stepEl.textContent = '正在重新拉取 Release 标签…';
+			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function(r) {
+				if (r.code !== 0) {
+					window.alert('清空 Release 缓存失败：' + (r.stderr || r.stdout || ('exit ' + r.code)));
+				}
+				return refresh();
+			}).catch(function(e) {
+				window.alert('调用失败：' + e);
+				refresh();
+			});
+		}
+
 		function runCmd(args, confirmText) {
 			if (!window.confirm(confirmText)) return;
 			fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
@@ -407,7 +422,10 @@ return view.extend({
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
 				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p18 rootfs。支持 iNextOS 主线测试版、FNOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 与 FNOS 写入 p16+p28（保留 p17），IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
-					E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
+					E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' }, [
+						E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
+						btnRefreshTags = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': refreshTags }, '重新拉取 Release')
+					]),
 					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ])
 				]),

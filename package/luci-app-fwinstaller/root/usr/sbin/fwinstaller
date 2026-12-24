@@ -171,6 +171,12 @@ imwrt_latest_tag_for() {
 	esac
 }
 
+refresh_tags() {
+	rm -rf "$TAGDIR"
+	mkdir -p "$TAGDIR"
+	echo "Release 标签缓存已清空，正在重新拉取"
+}
+
 status_cmd() {
 	st=$(kv state); [ -n "$st" ] || st=idle
 	step=$(kv step); [ -n "$step" ] || step="等待操作"
@@ -594,6 +600,7 @@ start_job() {
 
 case "$1" in
 	status) status_cmd ;;
+	refresh-tags) refresh_tags ;;
 	tasks) tasks_cmd ;;
 	log) tail -n 120 "$LOG" 2>/dev/null || true ;;
 	gpt)
@@ -617,5 +624,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt inextos|start <inextos-mainline|fnos|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|gpt inextos|start <inextos-mainline|fnos|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac
