@@ -93,6 +93,17 @@
 3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「2. 刷入此版本」**；见下一节「IMWrt 单独说明」。
 4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS 安装后手动重启；IMWrt 由 sysupgrade 自动重启。
 
+### 从 iNextOS 返回过渡固件（槽 B）
+
+iNextOS 中没有过渡固件的 `fwgpt` 命令，可在 iNextOS SSH 中直接运行仓库脚本 `scripts/switch-bootslot-inextos.py`，把主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 同步设回槽 B（不会自动重启）：
+
+```sh
+python3 switch-bootslot-inextos.py 1
+sync
+```
+
+看到 `bootslot=1 written, matched=3` 后手动执行 `reboot`，即可回到槽 B 的过渡固件；把参数改为 `0` 则切回槽 A（iNextOS）。如果 iNextOS 无法启动，仍通过 U-Boot Web failsafe 切回槽 B。
+
 ### 刷机后检查
 
 - 重启进入 iNextOS 后：确认 p28 根文件系统已自动扩容；p27 挂载到 `/downloads`；WiFi/网络接口正常。
