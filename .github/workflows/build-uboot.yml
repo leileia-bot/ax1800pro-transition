@@ -136,10 +136,11 @@ jobs:
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ60xx）双启动 U-Boot（Web failsafe）
 
           - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\`
+          - **必须与 GPT 成对使用（二者是一套的）**：本 U-Boot 按 p29 索引适配当前 \`gpt-ax1800pro-*\` 布局（p18 rootfs / p27 rootfs_1 1GiB / p28 UserData 3GiB / p29 自适应）；不要配旧 GPT 或旧版 U-Boot，更新 GPT 时必须同步更新 U-Boot。
           - 新增 Web failsafe「U-Boot 双启动」卡片：
             1) 显示当前启动槽，可切换槽 A（p16）/ 槽 B（p17）；
             2) 固件刷写页可选目标槽：槽 A 写 \`0:HLOS\`+\`rootfs\` 并 \`bootconfig set firmware 0\`；槽 B 写 \`0:HLOS_1\`+\`rootfs_1\` 并 \`bootconfig set firmware 1\`；
-            3) 槽 B 自动拒绝 JDCloud 官方多分区固件，避免误切空槽；
+            3) 槽 A（p16+p18）给普通固件 / IMWrt，槽 B（p17+p27）专供过渡固件；页面已加用途说明。槽 B 自动拒绝 JDCloud 官方多分区固件，普通固件请选槽 A；
             4) BOOTCONFIG 损坏/缺失或缺条目时，切槽和刷写固件会自动初始化并同步主/备 bootconfig；bootipq 在 SMEM 无效时回退读取 eMMC BOOTCONFIG；
             5) GPT 上传自动按本机 eMMC 实际容量适配：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA，同步修正保护性 MBR，并同时写入主 GPT（LBA0–33）与盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
           - 体积：\`${ORIG_SIZE}\` 字节（未填充），槽位 \`655360\` 字节（640KiB），余量 \`$((655360 - ORIG_SIZE))\` 字节。

@@ -27,7 +27,8 @@
 
 适用于 **首次刷入、从原厂/旧布局切换、或更新双启动环境**。顺序固定为：
 
-> 注：新版双启动 GPT、双启动 U-Boot 与新过渡固件均已发布，可按以下完整顺序执行：GPT（`gpt-ax1800pro-20261223-215258`）→ U-Boot（`uboot-ax1800pro-dualboot-20261223-204353`）→ 过渡固件（`transition-ax1800pro-20261223-201703`）→ 目标系统。
+> **重要：U-Boot 与 GPT 必须成对使用，二者是一套的。**
+> 当前 GPT 布局（p18 `rootfs`、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 3GiB、p29 自适应）必须搭配同批发布的双启动 U-Boot（按 p29 索引 28 适配 GPT）和过渡固件使用。不要混用旧版 U-Boot、旧 GPT 或其他项目的 GPT，否则 GPT 容量适配、分区名与启动槽位可能不一致，导致刷写失败或无法启动。更新 GPT 布局时必须同时重新构建并刷入 U-Boot；对应 Release 以本仓库最新 `gpt-ax1800pro-*` 与 `uboot-ax1800pro-dualboot-*` 为准。
 
 > **1. 刷 GPT 分区 → 2. 更新双启动 U-Boot → 3. 刷入过渡固件 → 4. 在过渡固件中安装目标系统**
 
@@ -36,7 +37,7 @@
 ### 刷前准备
 
 1. **备份 p15 ART**：ART 含本机 WiFi 校准数据，刷机前务必先用现有系统或工具备份 p15。
-2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT p29 结束扇区；只需使用 `ax1800pro-transition` 的双启动布局 GPT 模板，不要上传旧布局或其他项目的 GPT。
+2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT p29 结束扇区；只需使用 `ax1800pro-transition` 的双启动布局 GPT 模板，不要上传旧布局或其他项目的 GPT。**U-Boot 与 GPT 必须成对：刷入新 GPT 后必须同步刷入配套的新版双启动 U-Boot。**
 3. **准备文件**（全部来自 `ax1800pro-transition`）：
    - GPT 模板：`gpt-inextos-template.bin`（上传后由 U-Boot 或过渡固件安装器按本机容量自动生成主/备 GPT，不发布固定容量成品）。
    - U-Boot：`uboot-ax1800pro-dualboot-*.bin`。
@@ -62,9 +63,11 @@
 3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位进入新 U-Boot Web failsafe。
 4. 验证新 U-Boot：
    - 首页/固件页应出现「U-Boot 双启动」卡片，显示当前启动槽和切换按钮；
-   - 固件升级页出现刷写目标槽选择（槽 A / 槽 B）；
+   - 固件升级页出现刷写目标槽选择（槽 A / 槽 B），并显示槽用途说明（槽 A 给普通固件/IMWrt，槽 B 仅给过渡固件）；
    - 若看不到卡片，说明刷入的不是 `uboot-ax1800pro-dualboot-*` 或仍运行旧 U-Boot，重新确认文件后重刷。
+   - **U-Boot 与 GPT 是一套的**：如果第一步刷入了新布局 GPT，这一步必须刷配套新版 U-Boot；旧 U-Boot 不认识新 p29 布局。
 5. 此时按新 GPT 的槽位定义：**槽 A = `0:HLOS`（p16）+ `rootfs`（p18，普通固件/IMWrt）；槽 B = `0:HLOS_1`（p17）+ `rootfs_1`（p27，过渡固件）**。过渡固件放槽 B；iNextOS 使用槽 A 的 p16 内核，其内核命令行固定 `root=/dev/mmcblk0p29`，根文件系统始终是 p29。
+   - **普通固件只用槽 A**：其他 OpenWrt/ImmortalWrt 固件请通过 U-Boot Web 刷到槽 A（写 p16+p18 并绑定 bootconfig=0）；槽 B 仅用于过渡固件，普通固件误选槽 B 会覆盖 p17+p27 过渡环境。
 
 ### 第三步：刷入过渡固件
 

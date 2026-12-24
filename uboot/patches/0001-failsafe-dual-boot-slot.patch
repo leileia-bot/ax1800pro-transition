@@ -377,7 +377,7 @@ new file mode 100644
 index 00000000..69276984
 --- /dev/null
 +++ b/u-boot-2016/failsafe/fsdata/bootslot.js
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,176 @@
 +(function () {
 +    'use strict';
 +
@@ -448,6 +448,7 @@ index 00000000..69276984
 +        html += '<div class="card-main-inner">';
 +        html += '<h3 style="margin-top:0;">U-Boot 双启动</h3>';
 +        html += '<p style="margin:8px 0;">当前启动槽：<strong id="uboot-slot-current">读取中...</strong></p>';
++        html += '<p style="margin:6px 0;font-size:13px;opacity:.85;line-height:1.5;">槽 A（p16 内核 + p18 rootfs）给普通固件 / IMWrt；槽 B（p17 内核 + p27 rootfs_1）专供过渡固件，普通固件请务必选槽 A。</p>';
 +        html += '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0;">';
 +        html += '<button type="button" class="button" id="uboot-boot-0">下次从槽 A（p16）启动</button>';
 +        html += '<button type="button" class="button" id="uboot-boot-1">下次从槽 B（p17）启动</button>';
@@ -459,7 +460,7 @@ index 00000000..69276984
 +            html += '<option value="0">槽 A（0:HLOS / rootfs，p16 内核）</option>';
 +            html += '<option value="1">槽 B（0:HLOS_1 / rootfs_1，p17+p27 过渡固件）</option>';
 +            html += '</select>';
-+            html += '<p style="margin:8px 0;font-size:13px;opacity:.85;">刷到槽 B 会写入 0:HLOS_1 和 rootfs_1，用于 p17 的过渡固件；刷写成功后该槽会自动设为下次启动项。</p>';
++            html += '<p style="margin:8px 0;font-size:13px;opacity:.85;line-height:1.5;">槽 A 写入 0:HLOS + rootfs（p16+p18），用于普通固件 / IMWrt；槽 B 写入 0:HLOS_1 + rootfs_1（p17+p27），仅用于过渡固件，普通固件误选槽 B 会覆盖过渡固件。刷写成功后所选槽会自动设为下次启动项。</p>';
 +        }
 +
 +        html += '<p id="uboot-slot-msg" style="margin:8px 0 0;font-size:13px;"></p>';

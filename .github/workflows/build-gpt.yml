@@ -87,6 +87,7 @@ jobs:
           NOTES="AX1800 Pro（JDCloud RE-SS-01）GPT 分区模板与 fwgpt 工具
 
           - 由 \`ax1800pro-transition\` 仓库独立工作流 \`build-gpt\` 构建；不参与每月 1 日过渡固件自动构建（仅手动触发或 GPT 相关路径变更时运行）。
+          - **必须与 U-Boot 成对使用（二者是一套的）**：本 GPT 布局（p18 rootfs、p20 rootfs_legacy、p27 rootfs_1 1GiB、p28 UserData 3GiB、p29 自适应）只适配同批 \`uboot-ax1800pro-dualboot-*\`；不要与旧 U-Boot 或其他 GPT 混用。
           - 模板：\`gpt-inextos-template.bin\`（\`repartition/gpt/inextos/gpt.bin\`）；主/备份 GPT 由双启动 U-Boot failsafe 或过渡固件安装器在刷写时按本机 eMMC 实际容量自动生成（64G/128G/256G 通用），不再发布固定容量的 GPT 成品；布局说明：\`gpt-layout.txt\`。
           - \`fwgpt\` 支持 \`adjust <template> <total-sectors> <out-main> <out-backup>\` 按实际 eMMC 容量重算主/备份 GPT，以及 \`bootslot <0|1>\` 修改主/备 BOOTCONFIG 启动槽。
           - 已校验 64G/128G/256G 测试扇区数的 GPT 头部 CRC、条目 CRC、p1..p28 不变和 p29 结束边界，并完成 bootslot 回归测试，详见 \`gpt-validate.txt\`。

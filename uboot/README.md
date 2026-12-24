@@ -3,6 +3,14 @@
 上游：`chenxin527/uboot-qsdk12.5-build`，固定提交 `9ce315735ac88fd0a7c7697bc527a8616ed0a972`。
 补丁：`patches/0001-failsafe-dual-boot-slot.patch`，由 `.github/workflows/build-uboot.yml` 自动构建并发布。
 
+## U-Boot 与 GPT 必须成对使用
+
+U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
+
+- 本 U-Boot 的 GPT 上传适配逻辑固定处理分区表第 29 项（p29），要求 GPT 模板为当前 `gpt-ax1800pro-*` 布局：p18 `rootfs`（普通固件/IMWrt）、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 `UserData` 3GiB、p29 `rootfs_large` 自适应填满剩余空间。
+- 不要用旧 U-Boot 配新 GPT，也不要用本 U-Boot 配旧布局或其他项目的 GPT；混用会导致 GPT 边界适配、分区名或槽位定位错误，可能刷写失败或无法启动。
+- 每次修改 GPT 布局，必须同时重新构建并刷入本 U-Boot；过渡固件也要使用同仓库配套版本。
+
 ## Web failsafe 增强
 
 固件刷写页新增“U-Boot 双启动”卡片：
@@ -12,7 +20,7 @@
 - 上传 firmware 时可选刷写目标：
   - 槽 A：写 `0:HLOS` + `rootfs`，绑定 `bootconfig set firmware 0`；
   - 槽 B：写 `0:HLOS_1` + `rootfs_1`，绑定 `bootconfig set firmware 1`。
-- 槽 B 只允许 FIT/Sysupgrade 类型固件，避免 JDCloud 官方多分区固件误写槽 A 后再切到空槽 B。
+- 刷写目标槽用途：**槽 A（p16+p18）给普通固件 / IMWrt；槽 B（p17+p27）只给过渡固件**。普通固件请选槽 A；目前槽 B 仅拒绝 JDCloud 官方多分区固件（`FW_TYPE_JDCLOUD`），普通 FIT/Sysupgrade 固件误选槽 B 仍会写入 p17+p27 并覆盖过渡固件，页面已加说明提示。
 - 上传 GPT 时自动按本机 eMMC 实际容量适配过渡 GPT 模板：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA（N-34），同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
 - 首页（sysinfo）也显示当前槽与切换按钮。
 - 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 502KiB（640KiB 槽）。

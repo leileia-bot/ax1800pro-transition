@@ -296,7 +296,7 @@ return view.extend({
 			}).catch(function(e) { window.alert('调用失败：' + e); });
 		}
 		function startGpt() {
-			runCmd([ 'gpt', 'inextos' ], '确认按当前 eMMC 实际容量写入 GPT？\n\np1～p26 保持不变；p27=1GiB 过渡固件（rootfs_1），p28=3GiB 下载区，p29 自动填满剩余空间（64/128/256G 自适应）；p18 保留给 IMWrt/普通固件 rootfs。只写 GPT，不会自动重启；p27～p29 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
+			runCmd([ 'gpt', 'inextos' ], '确认按当前 eMMC 实际容量写入 GPT？\n\np1～p26 保持不变；p27=1GiB 过渡固件（rootfs_1），p28=3GiB 下载区，p29 自动填满剩余空间（64/128/256G 自适应）；p18 保留给 IMWrt/普通固件 rootfs。\n\n注意：U-Boot 与 GPT 必须成对使用（二者是一套的），请确认已刷入配套新版双启动 U-Boot。只写 GPT，不会自动重启；p27～p29 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
 		}
 		function fwName(sys) {
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
@@ -407,7 +407,7 @@ return view.extend({
 			var root = E('div', { 'class': 'cbi-map' }, [
 				E('style', {}, TASK_CSS),
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
-				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p27 rootfs_1（槽 B 过渡固件）。支持 iNextOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p18=普通固件/IMWrt rootfs，p27=过渡固件 1GiB，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p28 和 p29；iNextOS 写入 p16+p29（保留 p17/p18/p27），IMWrt 将 kmod 解压到 p28 后直接写 p16+p18（不依赖 sysupgrade 的分区选择，保留 p27 过渡固件），完成后自动重启。'),
+				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p27 rootfs_1（槽 B 过渡固件）。支持 iNextOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p18=普通固件/IMWrt rootfs，p27=过渡固件 1GiB，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data，64/128/256G 自适应）。【注意】U-Boot 与 GPT 必须成对（二者是一套的）：本页写入的新 GPT 必须搭配配套新版双启动 U-Boot，不能配旧 U-Boot 或旧布局 GPT。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p28 和 p29；iNextOS 写入 p16+p29（保留 p17/p18/p27），IMWrt 将 kmod 解压到 p28 后直接写 p16+p18（不依赖 sysupgrade 的分区选择，保留 p27 过渡固件），完成后自动重启。'),
 				E('div', { 'style': 'padding:10px 14px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;color:#1e40af;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '固件较大，请保证网络连接到 GitHub，下载期间不要断开网络或断电。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
 					E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' }, [
