@@ -182,8 +182,7 @@ jobs:
           grep -q 'fwgpt bootslot 0' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少安装后自动切回槽 A 逻辑"; exit 1; }
           grep -q 'inextos-mainline' "$FW_JS" && grep -q 'imwrt-yes' "$FW_JS" && grep -q 'imwrt-no' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }
-          ! grep -q 'ax1800pro-fnos' "$FW_BIN" "$FW_JS" || { echo "ERROR: fwinstaller 仍引用已删除的 fnOS 仓库"; exit 1; }
-          ! grep -q 'fnos-612' "$FW_BIN" "$FW_JS" || { echo "ERROR: fwinstaller 仍包含 fnOS 刷写入口"; exit 1; }
+          ! grep -qi 'fnos' "$FW_BIN" "$FW_JS" || { echo "ERROR: fwinstaller 仍包含已删除的 fnOS 支持"; exit 1; }
 
       - name: Add BTF/eBPF kernel config
         run: |
@@ -384,7 +383,7 @@ jobs:
           grep -q 'inextos-mainline' "$FW_BIN_R" && grep -q 'inextos_mainline_tag' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_JS_R" && grep -q 'fwi-result' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           FWGPT_R=$(find build_dir -path '*/usr/sbin/fwgpt' | head -1)
           [ -n "$FWGPT_R" ] && [ -x "$FWGPT_R" ] || { echo "ERROR: rootfs 缺少 fwgpt 可执行文件"; exit 1; }
-          ! grep -q 'ax1800pro-fnos' "$FW_BIN_R" "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 仍引用已删除的 fnOS 仓库"; exit 1; }
+          ! grep -qi 'fnos' "$FW_BIN_R" "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 仍包含已删除的 fnOS 支持"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 版本卡片未展开 rows"; exit 1; }
           echo "OK: 固件安装器进度条文件已打包"
 

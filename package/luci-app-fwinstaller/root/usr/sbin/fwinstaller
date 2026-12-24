@@ -1,10 +1,10 @@
 #!/bin/sh
-# AX1800 Pro 过渡固件：GPT 写入 + iNextOS/FNOS/IMWrt 固件下载与刷写后台
+# AX1800 Pro 过渡固件：GPT 写入 + iNextOS/IMWrt 固件下载与刷写后台
 # 两阶段流程：
 #   1) gpt inextos 按实际 eMMC 容量生成并写入兼容 GPT，手动重启后仍从 p16+p18 过渡固件启动
-#   2) start <inextos-mainline|fnos|imwrt-yes|imwrt-no> [tag]
+#   2) start <inextos-mainline|imwrt-yes|imwrt-no> [tag]
 #      校验 GPT 布局后先格式化 p27/p28，再下载并安装目标系统
-# iNextOS / FNOS：p27=3GiB 下载区，p28=剩余空间 rootfs，写入 p16 内核和 p28 rootfs（保留 p17，不自动重启）
+# iNextOS：p27=3GiB 下载区，p28=剩余空间 rootfs，写入 p16 内核和 p28 rootfs（保留 p17，不自动重启）
 # IMWrt：p27=3GiB kmod 源，p28=剩余空间数据盘，kmod 解压到 p27 根目录后由 sysupgrade 刷 p16+p18 并自动重启
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 STATE=/tmp/fwinstaller.state
@@ -90,15 +90,12 @@ disk_sectors() { cat /sys/class/block/mmcblk0/size 2>/dev/null || echo 0; }
 p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
 
-# fnos-new: 已停止维护的旧 fnOS 布局（p27=31457280，p28=445595615）；
 # legacy: iNextOS/IMWrt 兼容布局（p27 固定 3GiB，p28 填满实际 eMMC 剩余空间）
 detect_layout() {
 	ps27="$(p27_size)"; ps28="$(p28_size)"; n="$(disk_sectors)"
 	exp=""
 	if [ "$n" -gt $((P28_START + 2048)) ] 2>/dev/null; then exp=$((n - P28_START - 33)); fi
-	if [ "$ps27" = 31457280 ] && [ "$ps28" = 445595615 ]; then
-		echo fnos-new
-	elif [ "$ps27" = "$P27_SIZE" ] && [ -n "$exp" ] && [ "$ps28" = "$exp" ]; then
+	if [ "$ps27" = "$P27_SIZE" ] && [ -n "$exp" ] && [ "$ps28" = "$exp" ]; then
 		echo legacy
 	else
 		echo unknown
@@ -202,7 +199,6 @@ status_cmd() {
 		echo "inextos_supported=0"
 	fi
 	echo "inextos_mainline_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
-	echo "fnos_tag=$(latest_tag leileia-bot/ax1800pro-FNOS-mainline)"
 	echo "imwrt_yes_tag=$(printf '%s\n' "$tags" | sed -n 's/^yes=//p')"
 	echo "imwrt_no_tag=$(printf '%s\n' "$tags" | sed -n 's/^no=//p')"
 }
@@ -382,17 +378,6 @@ run_install() {
 			if [ "$tag" = "latest" ]; then tag=""; fi
 			if [ -n "$tag" ]; then BASE="https://github.com/$REPO/releases/download/$tag"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
 			;;
-		fnos|fnos-mainline)
-			MODE=fnos
-			REPO=leileia-bot/ax1800pro-FNOS-mainline
-			SYSNAME="FNOS 主线测试版"
-			KERNEL=fnos-kernel.itb
-			ROOTFS=fnos-rootfs-ax1800pro.ext4.xz
-			SCRIPT=install-to-emmc.sh
-			SUMS=sha256sums.txt
-			if [ "$tag" = "latest" ]; then tag=""; fi
-			if [ -n "$tag" ]; then BASE="https://github.com/$REPO/releases/download/$tag"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
-			;;
 		imwrt-yes|imwrt-no)
 			MODE=imwrt
 			case "$sys" in
@@ -416,7 +401,7 @@ run_install() {
 	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB）"
 
 	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
-	case "$MODE" in inextos|fnos) command -v xz >/dev/null 2>&1 || fail "缺少 xz" ;; esac
+	[ "$MODE" = inextos ] && { command -v xz >/dev/null 2>&1 || fail "缺少 xz"; }
 	[ "$MODE" = imwrt ] && { command -v unzip >/dev/null 2>&1 || fail "缺少 unzip"; }
 
 	P28_GIB=$(gib_from_sectors "$(p28_size)")
@@ -429,7 +414,7 @@ run_install() {
 	format_ext4_part mmcblk0p28 p28-data fmt_p28 || fail "格式化 p28 失败"
 	task_finish fmt_p28 0 0 "p28 已格式化为 ext4（${P28_GIB} GiB）"
 
-	if [ "$MODE" = inextos ] || [ "$MODE" = fnos ]; then
+	if [ "$MODE" = inextos ]; then
 		set_state running "准备 $SYSNAME 下载工作区"
 		task_add work "准备下载工作区" "挂载 p27 并检查可用空间"
 		MNT=$(mount_partition mmcblk0p27 /mnt/p27 work) || fail "p27 无法挂载为下载区"
@@ -609,9 +594,8 @@ case "$1" in
 		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
 		case "$2" in
 			inextos|inextos-612|inextos-618|inextos-mainline) sys=inextos-mainline ;;
-			fnos|fnos-mainline) sys=fnos ;;
 			imwrt-yes|imwrt-no) sys="$2" ;;
-			*) echo "错误: 只支持 inextos-mainline、fnos、imwrt-yes、imwrt-no"; exit 2 ;;
+			*) echo "错误: 只支持 inextos-mainline、imwrt-yes、imwrt-no"; exit 2 ;;
 		esac
 		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$3" ;;
@@ -624,5 +608,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|gpt inextos|start <inextos-mainline|fnos|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|gpt inextos|start <inextos-mainline|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac
