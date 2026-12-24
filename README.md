@@ -93,14 +93,14 @@
 
 ### 从 iNextOS 返回过渡固件（槽 B）
 
-iNextOS 中没有过渡固件的 `fwgpt` 命令，可在 iNextOS SSH 中直接运行仓库脚本 `scripts/switch-bootslot-inextos.py`，把主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 同步设回槽 B（不会自动重启）：
+iNextOS 中没有过渡固件的 `fwgpt` 命令，但新构建的 iNextOS 已内置 `switch-bootslot-inextos.py`（路径 `/usr/local/sbin/switch-bootslot-inextos.py`），在 iNextOS SSH 中直接运行即可把主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 同步设回槽 B（不会自动重启）：
 
 ```sh
-python3 switch-bootslot-inextos.py 1
+python3 /usr/local/sbin/switch-bootslot-inextos.py 1
 sync
 ```
 
-看到 `bootslot=1 written, matched=3` 后手动执行 `reboot`，即可回到槽 B 的过渡固件；把参数改为 `0` 则切回槽 A（iNextOS）。如果 iNextOS 无法启动，仍通过 U-Boot Web failsafe 切回槽 B。
+看到 `bootslot=1 written, matched=3` 后手动执行 `reboot`，即可回到槽 B 的过渡固件；把参数改为 `0` 则切回槽 A（iNextOS）。旧镜像若还没有该脚本，可先从本仓库上传 `scripts/switch-bootslot-inextos.py` 到设备，或直接通过 U-Boot Web failsafe 切回槽 B。如果 iNextOS 无法启动，仍通过 U-Boot Web failsafe 切回槽 B。
 
 ### 刷机后检查
 
