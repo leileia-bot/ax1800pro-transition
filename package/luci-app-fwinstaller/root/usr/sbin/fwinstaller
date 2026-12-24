@@ -13,6 +13,13 @@ TASKS=/tmp/fwinstaller.tasks
 PIDFILE=/var/run/fwinstaller.pid
 TAGDIR=/tmp/fwinstaller-tags
 GPTDIR=/usr/share/fwinstaller/gpt
+CONF=/etc/fwinstaller.conf
+BACKUP_DIRNAME=fwinstaller-backup
+HIST_FILE=""
+HIST_MODE=""
+HIST_TARGET=""
+HIST_TAG=""
+HIST_DONE=0
 DISK=/dev/mmcblk0
 P27_START=6273024
 P27_SIZE=2097152
@@ -61,9 +68,29 @@ mark_running_failed() {
 	' "$TASKS" > "$TASKS.tmp" && mv "$TASKS.tmp" "$TASKS"
 }
 
+history_append() {
+	file="$1"; shift
+	[ -n "$file" ] && [ -d "$(dirname "$file")" ] || return 0
+	printf '%s|%s|%s|%s|%s|%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(sanitize "$1")" "$(sanitize "$2")" "$(sanitize "$3")" "$(sanitize "$4")" "$(sanitize "$5")" >> "$file" 2>/dev/null || true
+	sync
+}
+
+record_history_ok() {
+	[ "$HIST_DONE" = 1 ] && return 0
+	HIST_DONE=1
+	history_append "$HIST_FILE" "$HIST_MODE" "$HIST_TARGET" "${HIST_TAG:-latest}" success "$1"
+}
+
+record_history_fail() {
+	[ "$HIST_DONE" = 1 ] && return 0
+	HIST_DONE=1
+	history_append "$HIST_FILE" "$HIST_MODE" "$HIST_TARGET" "${HIST_TAG:-latest}" failed "$1"
+}
+
 fail() {
 	local_msg="$*"
 	say "错误: $local_msg"
+	record_history_fail "$local_msg"
 	mark_running_failed "$local_msg"
 	set_state failed "$local_msg"
 	exit 1
@@ -93,6 +120,279 @@ p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
 p29_size() { cat /sys/class/block/mmcblk0p29/size 2>/dev/null || echo 0; }
 part_start() { cat "/sys/class/block/$1/start" 2>/dev/null || echo 0; }
+
+github_url() {
+	url="$1"
+	mirror=""
+	if [ -f "$CONF" ]; then
+		mirror=$(sed -n "s/^GITHUB_MIRROR=['\"]\\(.*\\)['\"]$/\\1/p" "$CONF" 2>/dev/null | head -1)
+	fi
+	case "$mirror" in
+		http://*|https://*)
+			printf '%s%s\n' "${mirror%/}/" "$url"
+			;;
+		*)
+			printf '%s\n' "$url"
+			;;
+	esac
+}
+
+conf_mirror() {
+	[ -f "$CONF" ] || { echo ""; return; }
+	sed -n "s/^GITHUB_MIRROR=['\"]\\(.*\\)['\"]$/\\1/p" "$CONF" 2>/dev/null | head -1
+}
+
+set_mirror_cmd() {
+	prefix="$1"
+	if [ -z "$prefix" ]; then
+		rm -f "$CONF"
+		rm -rf "$TAGDIR" 2>/dev/null || true
+		echo "已清除下载镜像前缀，恢复直连 GitHub"
+		return 0
+	fi
+	case "$prefix" in
+		http://*|https://*) ;;
+		*) echo "错误: 镜像前缀必须以 http:// 或 https:// 开头"; return 2 ;;
+	esac
+	printf '%s\n' "$prefix" | grep -Eq '^[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || { echo "错误: 镜像前缀包含非法字符"; return 2; }
+	printf "GITHUB_MIRROR='%s'\n" "$prefix" > "$CONF" || { echo "错误: 写入 $CONF 失败"; return 1; }
+	rm -rf "$TAGDIR" 2>/dev/null || true
+	echo "已保存下载镜像前缀: $prefix"
+}
+
+human_bytes() {
+	awk -v b="${1:-0}" 'BEGIN { if (b>=1073741824) printf "%.2f GiB", b/1073741824; else if (b>=1048576) printf "%.1f MiB", b/1048576; else if (b>=1024) printf "%.1f KiB", b/1024; else printf "%d B", b }'
+}
+
+kernel_valid() {
+	m=$(dd if="/dev/$1" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+	case "$m" in d00dfeed|27051956) return 0 ;; *) return 1 ;; esac
+}
+
+fs_valid() {
+	m4=$(dd if="/dev/$1" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
+	[ "$m4" = 68737173 ] && return 0
+	m2=$(dd if="/dev/$1" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
+	[ "$m2" = 53ef ] && return 0
+	return 1
+}
+
+slot_check_reason() {
+	slot="$1"
+	case "$slot" in
+		0)
+			kernel_valid mmcblk0p16 || { echo "槽 A 内核 p16 无有效 FIT/uImage 头"; return 1; }
+			if ! fs_valid mmcblk0p18 && ! fs_valid mmcblk0p29; then
+				echo "槽 A 的 p18 与 p29 均无有效 rootfs 文件系统"
+				return 1
+			fi
+			return 0
+			;;
+		1)
+			kernel_valid mmcblk0p17 || { echo "槽 B 内核 p17 无有效 FIT/uImage 头"; return 1; }
+			fs_valid mmcblk0p27 || { echo "槽 B rootfs p27 无有效 ext4/squashfs"; return 1; }
+			return 0
+			;;
+		*) echo "槽位必须是 0 或 1"; return 1 ;;
+	esac
+}
+
+slot_current() {
+	if grep -q 'root=/dev/mmcblk0p27' /proc/cmdline 2>/dev/null; then
+		echo B
+	elif grep -qE 'root=/dev/mmcblk0p(18|29)' /proc/cmdline 2>/dev/null; then
+		echo A
+	else
+		echo unknown
+	fi
+}
+
+emmc_health_info() {
+	lt=unknown; eol=unknown
+	for d in /sys/class/mmc_host/mmc*/mmc*:*; do
+		[ -d "$d" ] || continue
+		[ -r "$d/life_time" ] && lt=$(cat "$d/life_time" 2>/dev/null)
+		[ -r "$d/pre_eol_info" ] && eol=$(cat "$d/pre_eol_info" 2>/dev/null)
+	done
+	errs=$(dmesg 2>/dev/null | grep -Eic 'mmc[0-9]+:.*(error|timeout)|blk_update_request:.*(I/O error|error)|mmcblk.*(timeout|I/O error)' || true)
+	echo "life=${lt};pre_eol=${eol};dmesg_errors=${errs:-0}"
+}
+
+resolve_target() {
+	rsys="$1"; rtag="$2"
+	RESOLVE_ERR=""
+	MODE=""; REPO=""; SYSNAME=""; BASE=""; TAG=""; VARIANT=""; VLABEL=""
+	KERNEL="inextos-kernel.itb"
+	ROOTFS="inextos-rootfs-ax1800pro.ext4.xz"
+	SCRIPT="install-to-emmc.sh"
+	SUMS="sha256sums.txt"
+	SYSUM="immortalwrt-qualcommax-ipq60xx-jdcloud_re-ss-01-squashfs-sysupgrade.bin"
+	KMOD=""
+	case "$rsys" in
+		inextos|inextos-612|inextos-618|inextos-mainline)
+			MODE=inextos
+			REPO=leileia-bot/ax1800pro-iNextOS
+			SYSNAME="iNextOS 主线测试版"
+			[ "$rtag" = latest ] && rtag=""
+			if [ -n "$rtag" ]; then
+				printf '%s\n' "$rtag" | grep -Eq '^ax1800pro-iNextOS(-mainline)?-[0-9]{8}-[0-9]{6}$' \
+					|| { RESOLVE_ERR="iNextOS Release tag 格式不匹配: $rtag"; return 1; }
+				BASE="https://github.com/$REPO/releases/download/$rtag"
+			else
+				BASE="https://github.com/$REPO/releases/latest/download"
+			fi
+			TAG="$rtag"
+			;;
+		imwrt-yes|imwrt-no)
+			MODE=imwrt
+			case "$rsys" in
+				imwrt-yes) VARIANT=ax1800pro-wifi-yes; VLABEL="WiFi-YES"; SYSNAME="IMWrt WiFi-YES" ;;
+				imwrt-no) VARIANT=ax1800pro-wifi-no; VLABEL="WiFi-NO"; SYSNAME="IMWrt WiFi-NO" ;;
+			esac
+			REPO=leileia-bot/ax1800pro-IMWrt
+			if [ -z "$rtag" ] || [ "$rtag" = latest ]; then
+				rtag=$(imwrt_latest_tag_for "$VARIANT")
+				[ -n "$rtag" ] || { RESOLVE_ERR="无法获取 IMWrt $VLABEL 最新 Release tag"; return 1; }
+			fi
+			printf '%s\n' "$rtag" | grep -Eq "^${VARIANT}-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]$" \
+				|| { RESOLVE_ERR="IMWrt tag 与变体不匹配: $rtag"; return 1; }
+			KMOD="kmod-${rtag}.zip"
+			TAG="$rtag"
+			BASE="https://github.com/$REPO/releases/download/$TAG"
+			;;
+		*)
+			RESOLVE_ERR="未知系统版本: $rsys"
+			return 1
+			;;
+	esac
+	return 0
+}
+
+mount_ro_part() {
+	part="$1"; mnt="$2"
+	umount_partition "$part" >/dev/null 2>&1 || true
+	mkdir -p "$mnt" || return 1
+	for fs in ext4 squashfs auto; do
+		if mount -t "$fs" -o ro "/dev/$part" "$mnt" >/dev/null 2>&1; then
+			echo "$fs"; return 0
+		fi
+	done
+	return 1
+}
+
+backup_config_from_part() {
+	part="$1"; label="$2"; dest="$3"
+	[ -d "$dest" ] || return 0
+	bdir="$dest/$BACKUP_DIRNAME"
+	mkdir -p "$bdir" 2>/dev/null || return 0
+	bmnt=/tmp/fwinstaller-backup-mnt
+	fs=$(mount_ro_part "$part" "$bmnt") || return 0
+	ts=$(date +%Y%m%d-%H%M%S)
+	out=""
+	if [ "$label" = imwrt ]; then
+		if [ -d "$bmnt/etc/config" ]; then
+			out="$bdir/imwrt-config-$ts.tar.gz"
+			tar -czf "$out" -C "$bmnt" etc/config 2>/dev/null || out=""
+		elif [ -d "$bmnt/upper/etc/config" ]; then
+			out="$bdir/imwrt-config-$ts.tar.gz"
+			tar -czf "$out" -C "$bmnt" upper/etc/config 2>/dev/null || out=""
+		fi
+	else
+		if [ -d "$bmnt/etc" ]; then
+			out="$bdir/${label}-etc-$ts.tar.gz"
+			tar -czf "$out" -C "$bmnt" etc 2>/dev/null || out=""
+		fi
+	fi
+	sync
+	umount "$bmnt" >/dev/null 2>&1 || true
+	if [ -n "$out" ] && [ -s "$out" ]; then
+		say "已备份旧配置($label, $part, $fs): $out ($(human_bytes $(wc -c < "$out" 2>/dev/null || echo 0)))"
+	fi
+}
+
+mount_p28_if_needed() {
+	part="$1"
+	mnt=$(awk -v d="/dev/$part" '$1 == d { print $2; exit }' /proc/mounts 2>/dev/null)
+	if [ -n "$mnt" ]; then echo "$mnt"; return 0; fi
+	mkdir -p /mnt/mmcblk0p28 || return 1
+	mount "/dev/$part" /mnt/mmcblk0p28 >/dev/null 2>&1 || return 1
+	echo /mnt/mmcblk0p28
+}
+
+history_cmd() {
+	mnt=$(awk '$1 == "/dev/mmcblk0p28" { print $2; exit }' /proc/mounts 2>/dev/null)
+	mounted_here=0
+	if [ -z "$mnt" ]; then
+		mkdir -p /mnt/fwinstaller-hist 2>/dev/null || return 0
+		if mount -o ro /dev/mmcblk0p28 /mnt/fwinstaller-hist >/dev/null 2>&1; then
+			mnt=/mnt/fwinstaller-hist; mounted_here=1
+		else
+			return 0
+		fi
+	fi
+	mkdir -p "$mnt/$BACKUP_DIRNAME" 2>/dev/null || true
+	[ -f "$mnt/fwinstaller-history.log" ] && tail -n 30 "$mnt/fwinstaller-history.log" 2>/dev/null || true
+	if [ "$mounted_here" = 1 ]; then umount /mnt/fwinstaller-hist >/dev/null 2>&1 || true; fi
+}
+
+backups_cmd() {
+	mnt=$(awk '$1 == "/dev/mmcblk0p28" { print $2; exit }' /proc/mounts 2>/dev/null)
+	mounted_here=0
+	if [ -z "$mnt" ]; then
+		mkdir -p /mnt/fwinstaller-hist 2>/dev/null || return 0
+		if mount -o ro /dev/mmcblk0p28 /mnt/fwinstaller-hist >/dev/null 2>&1; then
+			mnt=/mnt/fwinstaller-hist; mounted_here=1
+		else
+			return 0
+		fi
+	fi
+	[ -d "$mnt/$BACKUP_DIRNAME" ] && ls -1t "$mnt/$BACKUP_DIRNAME"/*.tar.gz 2>/dev/null | head -20
+	if [ "$mounted_here" = 1 ]; then umount /mnt/fwinstaller-hist >/dev/null 2>&1 || true; fi
+}
+
+restore_config_cmd() {
+	mode="$1"
+	if job_busy; then echo "错误: 安装任务运行中，不能恢复配置"; return 1; fi
+	mnt=$(mount_p28_if_needed mmcblk0p28) || { echo "错误: 无法挂载 p28 读取配置备份"; return 1; }
+	bdir="$mnt/$BACKUP_DIRNAME"
+	case "$mode" in
+		inextos)
+			bf=$(ls -1t "$bdir"/inextos-etc-*.tar.gz 2>/dev/null | head -1)
+			[ -n "$bf" ] || { echo "错误: p28 没有 iNextOS 配置备份（inextos-etc-*.tar.gz）"; return 1; }
+			umount_partition mmcblk0p29 >/dev/null 2>&1 || true
+			rmnt=/mnt/fwinstaller-restore
+			mkdir -p "$rmnt" || return 1
+			mount -o rw /dev/mmcblk0p29 "$rmnt" >/dev/null 2>&1 || { echo "错误: 无法挂载 p29（可能是首次安装尚未格式化或文件系统不支持）"; return 1; }
+			tar -xzf "$bf" -C "$rmnt" || { umount "$rmnt"; echo "错误: 解压 iNextOS 备份失败"; return 1; }
+			sync
+			umount "$rmnt" >/dev/null 2>&1 || true
+			echo "已恢复 iNextOS /etc 配置: $(basename "$bf")"
+			;;
+		imwrt)
+			bf=$(ls -1t "$bdir"/imwrt-config-*.tar.gz 2>/dev/null | head -1)
+			[ -n "$bf" ] || { echo "错误: p28 没有 IMWrt 配置备份（imwrt-config-*.tar.gz）"; return 1; }
+			rmnt=/mnt/fwinstaller-restore
+			mkdir -p "$rmnt" || return 1
+			mounted=0
+			for part in mmcblk0p22 mmcblk0p29; do
+				umount_partition "$part" >/dev/null 2>&1 || true
+				if mount -o rw "/dev/$part" "$rmnt" >/dev/null 2>&1; then
+					if [ -d "$rmnt/upper/etc" ] || [ -d "$rmnt/etc" ]; then
+						tar -xzf "$bf" -C "$rmnt" 2>/dev/null || true
+						sync
+						umount "$rmnt" >/dev/null 2>&1 || true
+						mounted=1
+						echo "已恢复 IMWrt /etc/config 配置: $(basename "$bf")（分区 $part）"
+						break
+					fi
+					umount "$rmnt" >/dev/null 2>&1 || true
+				fi
+			done
+			[ "$mounted" = 1 ] || { echo "错误: 未找到可写的 IMWrt 配置分区（p22/p29 挂载失败或无 /etc 目录）；备份文件在 $bf"; return 1; }
+			;;
+		*) echo "错误: 用法 restore-config <inextos|imwrt>"; return 2 ;;
+	esac
+}
 
 # legacy: p27=1GiB 过渡固件(rootfs_1)，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data
 # p18=rootfs 留给 IMWrt/普通固件 sysupgrade
@@ -135,9 +435,16 @@ latest_tag() {
 	if cached=$(cache_get "$cache"); then
 		printf '%s\n' "$cached"; return
 	fi
+	latest_url="https://github.com/$repo/releases/latest"
 	tag=$(curl -sSIL --connect-timeout 2 --max-time 4 -o /dev/null \
-		-w '%{url_effective}' "https://github.com/$repo/releases/latest" 2>/dev/null \
+		-w '%{url_effective}' "$(github_url "$latest_url")" 2>/dev/null \
 		| sed -n 's#.*/releases/tag/##p' | head -1)
+	if [ -z "$tag" ] || [ "$tag" = "$latest_url" ]; then
+		tag=$(curl -sSIL --connect-timeout 2 --max-time 4 -o /dev/null \
+			-w '%{url_effective}' "$latest_url" 2>/dev/null \
+			| sed -n 's#.*/releases/tag/##p' | head -1)
+	fi
+	case "$tag" in *'/'*|*'releases'*) tag="" ;; esac
 	cache_put "$cache" "$tag"
 	if cached=$(cache_get "$cache"); then printf '%s\n' "$cached"; fi
 }
@@ -149,8 +456,11 @@ latest_imwrt_tags() {
 	if cached=$(cache_get "$cache"); then
 		printf '%s\n' "$cached"; return
 	fi
-	atom=$(curl -fsSL --connect-timeout 5 --max-time 12 \
-		"https://github.com/leileia-bot/ax1800pro-IMWrt/releases.atom" 2>/dev/null | tr -d '\r')
+	atom_url="https://github.com/leileia-bot/ax1800pro-IMWrt/releases.atom"
+	atom=$(curl -fsSL --connect-timeout 5 --max-time 12 "$(github_url "$atom_url")" 2>/dev/null | tr -d '\r')
+	if [ -z "$atom" ]; then
+		atom=$(curl -fsSL --connect-timeout 5 --max-time 12 "$atom_url" 2>/dev/null | tr -d '\r')
+	fi
 	yes=$(printf '%s\n' "$atom" \
 		| sed -n 's#.*<title>\([^<]*\)</title>.*#\1#p' \
 		| grep -E '^ax1800pro-wifi-yes-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]$' \
@@ -198,6 +508,11 @@ status_cmd() {
 	echo "p27_gib=1.00"
 	echo "p28_gib=3.00"
 	echo "p29_gib=$(gib_from_sectors "$ps29")"
+	echo "slot_current=$(slot_current)"
+	if slot_check_reason 0 >/dev/null 2>&1; then echo "slot_a_ok=1"; else echo "slot_a_ok=0"; fi
+	if slot_check_reason 1 >/dev/null 2>&1; then echo "slot_b_ok=1"; else echo "slot_b_ok=0"; fi
+	echo "emmc_health=$(emmc_health_info)"
+	echo "mirror=$(conf_mirror)"
 	echo "inextos_gpt_ready=1"
 	if [ "$layout" = legacy ]; then
 		echo "inextos_supported=1"
@@ -318,39 +633,63 @@ get_content_length() {
 		| tr -d '\r' | awk 'tolower($1) == "content-length:" { v = $2 } END { print v + 0 }'
 }
 
-download_file() {
-	f="$1"; url="$2"; tid="$3"
-	part="$WORK/$f.part"
-	rm -f "$part" "$WORK/$f"
-	task_add "$tid" "下载 $f" "获取文件大小…"
-	total=$(get_content_length "$url")
-	case "$total" in ''|*[!0-9]*) total=0 ;; esac
-	task_set "$tid" running -1 0 "$total" 0 "连接 GitHub Release…"
-	set_state running "下载 $f"
-	say "下载 $url"
-	curl -fsSL --retry 3 --retry-delay 3 --connect-timeout 20 --speed-time 120 --speed-limit 1024 \
-		-o "$part" "$url" &
+curl_progress() {
+	c_url="$1"; c_part="$2"; c_tid="$3"; c_total="$4"
+	curl -fsSL --retry 5 --retry-delay 3 --connect-timeout 20 --speed-time 120 --speed-limit 1024 \
+		-C - -o "$c_part" "$c_url" &
 	cpid=$!
 	last_b=0; last_t=$(date +%s); spd=0; cur=0
 	while pid_alive "$cpid"; do
 		sleep 1
-		cur=0; [ -f "$part" ] && cur=$(wc -c < "$part" 2>/dev/null || echo 0)
+		cur=0; [ -f "$c_part" ] && cur=$(wc -c < "$c_part" 2>/dev/null || echo 0)
 		now=$(date +%s); dt=$((now - last_t)); [ "$dt" -gt 0 ] || dt=1
 		delta=$((cur - last_b)); [ "$delta" -ge 0 ] || delta=0
 		inst=$((delta / dt))
 		if [ "$spd" -eq 0 ]; then spd=$inst; else spd=$(( (spd + inst * 3) / 4 )); fi
-		if [ "$total" -gt 0 ]; then
-			pct=$((cur * 100 / total)); [ "$pct" -gt 99 ] && pct=99; [ "$pct" -lt 0 ] && pct=0
+		if [ "$c_total" -gt 0 ]; then
+			pct=$((cur * 100 / c_total)); [ "$pct" -gt 99 ] && pct=99; [ "$pct" -lt 0 ] && pct=0
 		else
 			pct=-1
 		fi
-		task_set "$tid" running "$pct" "$cur" "$total" "$spd" "正在从 GitHub 下载…"
+		task_set "$c_tid" running "$pct" "$cur" "$c_total" "$spd" "正在下载（支持断点续传）…"
 		last_b=$cur; last_t=$now
 	done
-	wait "$cpid"; rc=$?
+	wait "$cpid"
+	return $?
+}
+
+download_file() {
+	f="$1"; url="$2"; tid="$3"
+	part="$WORK/$f.part"
+	rm -f "$WORK/$f"
+	task_add "$tid" "下载 $f" "获取文件大小…"
+	remote="$(github_url "$url")"
+	if [ -n "$remote" ] && [ "$remote" != "$url" ]; then
+		say "下载镜像: $remote"
+		total=$(get_content_length "$remote")
+		[ "$total" -gt 0 ] || total=$(get_content_length "$url")
+	else
+		total=$(get_content_length "$url")
+	fi
+	case "$total" in ''|*[!0-9]*) total=0 ;; esac
+	if [ -s "$part" ]; then
+		task_set "$tid" running -1 "$(wc -c < "$part" 2>/dev/null || echo 0)" "$total" 0 "发现未完成分片，尝试断点续传…"
+	else
+		task_set "$tid" running -1 0 "$total" 0 "连接 GitHub Release…"
+	fi
+	set_state running "下载 $f"
+	say "下载 $url"
+	curl_progress "$remote" "$part" "$tid" "$total"; rc=$?
+	if [ "$rc" -ne 0 ] && [ "$remote" != "$url" ]; then
+		cur=0; [ -f "$part" ] && cur=$(wc -c < "$part" 2>/dev/null || echo 0)
+		say "镜像下载失败（exit $rc），回退直连 GitHub"
+		task_set "$tid" running -1 "$cur" "$total" 0 "镜像失败，回退直连 GitHub…"
+		rm -f "$part"
+		curl_progress "$url" "$part" "$tid" "$total"; rc=$?
+	fi
 	cur=0; [ -f "$part" ] && cur=$(wc -c < "$part" 2>/dev/null || echo 0)
 	if [ "$rc" -ne 0 ]; then
-		task_set "$tid" failed -1 "$cur" "$total" 0 "下载失败（curl 退出码 $rc）"
+		task_set "$tid" failed -1 "$cur" "$total" 0 "下载失败（curl 退出码 $rc；已保留分片可重试续传）"
 		fail "下载 $f 失败（curl 退出码 $rc）"
 	fi
 	mv "$part" "$WORK/$f" || { task_set "$tid" failed -1 "$cur" "$total" 0 "保存下载文件失败"; fail "保存 $f 失败"; }
@@ -360,10 +699,126 @@ download_file() {
 	ls -lh "$WORK/$f" 2>/dev/null || true
 }
 
+
+release_asset_names() {
+	api_repo="$1"; api_tag="$2"
+	if [ -n "$api_tag" ]; then
+		api="https://api.github.com/repos/$api_repo/releases/tags/$api_tag"
+	else
+		api="https://api.github.com/repos/$api_repo/releases/latest"
+	fi
+	data=$(curl -fsSL --connect-timeout 8 --max-time 20 "$(github_url "$api")" 2>/dev/null) || \
+		data=$(curl -fsSL --connect-timeout 8 --max-time 20 "$api" 2>/dev/null) || return 0
+	printf '%s\n' "$data" | grep -o '"name"[[:space:]]*:[[:space:]]*"[^"]*"' | sed -n 's/.*"\([^"]*\)"$/\1/p'
+}
+
+inextos_module_asset() {
+	mod_tag="$1"
+	name=$(release_asset_names leileia-bot/ax1800pro-iNextOS "$mod_tag" | grep -E '^inextos-modules-[^/]+\.tar\.gz$' | head -1)
+	[ -n "$name" ] || name="inextos-modules-6.18.70.tar.gz"
+	printf '%s\n' "$name"
+}
+
+preflight_cmd() {
+	pf_sys="$1"; pf_tag="$2"; ok=1
+	echo "=== 安装前预检（$pf_sys）==="
+	if is_transition_root; then
+		echo "[OK] 当前从 p17+p27 过渡固件启动（槽 $(slot_current)）"
+	else
+		echo "[FAIL] 当前不是从过渡固件启动，禁止安装"
+		ok=0
+	fi
+	pf_layout=$(detect_layout)
+	if [ "$pf_layout" = legacy ]; then
+		echo "[OK] GPT 布局：p27=1.00GiB / p28=3.00GiB / p29=$(gib_from_sectors "$(p29_size)")GiB"
+	else
+		echo "[FAIL] GPT 不是当前兼容布局（请先刷入 GPT 并重启）"
+		ok=0
+	fi
+	for part in mmcblk0p16 mmcblk0p17 mmcblk0p18 mmcblk0p27 mmcblk0p28 mmcblk0p29; do
+		if [ -b "/dev/$part" ]; then :; else echo "[FAIL] 缺少分区 /dev/$part"; ok=0; fi
+	done
+	if [ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ]; then
+		p16_b=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
+		p18_b=$(( $(cat /sys/class/block/mmcblk0p18/size 2>/dev/null || echo 0) * 512 ))
+		p29_b=$(( $(p29_size) * 512 ))
+		echo "[OK] 目标容量：p16=$(human_bytes "$p16_b") / p18=$(human_bytes "$p18_b") / p29=$(human_bytes "$p29_b")"
+	fi
+	if resolve_target "$pf_sys" "$pf_tag"; then
+		echo "[OK] 目标 Release：$SYSNAME ${TAG:-latest}"
+	else
+		echo "[FAIL] $RESOLVE_ERR"
+		echo "result=fail"
+		return 1
+	fi
+
+	pf_check_asset() {
+		pa_label="$1"; pa_asset="$2"
+		pa_url="$BASE/$pa_asset"
+		pa_m="$(github_url "$pa_url")"
+		if [ "$pa_m" != "$pa_url" ] && curl -fsSIL --connect-timeout 8 --max-time 25 "$pa_m" >/dev/null 2>&1; then
+			pa_len=$(get_content_length "$pa_m"); pa_sz=""
+			[ "${pa_len:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$pa_len")）"
+			echo "[OK] $pa_label：$pa_asset${pa_sz}（镜像可达）"
+			return 0
+		fi
+		if curl -fsSIL --connect-timeout 8 --max-time 25 "$pa_url" >/dev/null 2>&1; then
+			pa_len=$(get_content_length "$pa_url"); pa_sz=""
+			[ "${pa_len:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$pa_len")）"
+			if [ "$pa_m" != "$pa_url" ]; then echo "[WARN] $pa_label：镜像不可达，直连 GitHub 可达：$pa_asset${pa_sz}"; else echo "[OK] $pa_label：$pa_asset${pa_sz}"; fi
+			return 0
+		fi
+		echo "[FAIL] $pa_label：$pa_asset 无法访问（镜像与直连均失败）"
+		ok=0
+		return 1
+	}
+
+	pf_len_kernel=0
+	if [ "$MODE" = inextos ]; then
+		pf_check_asset "内核" "$KERNEL"
+		pf_check_asset "rootfs" "$ROOTFS"
+		pf_check_asset "安装脚本" "$SCRIPT"
+		pf_check_asset "SHA256 清单" "$SUMS"
+		# 试取安装脚本验证是否为 p29 布局（不落盘到 p28）
+		pf_script=/tmp/fwinstaller-preflight-script.sh
+		if curl -fsSL --connect-timeout 8 --max-time 25 "$(github_url "$BASE/$SCRIPT")" -o "$pf_script" 2>/dev/null || \
+		   curl -fsSL --connect-timeout 8 --max-time 25 "$BASE/$SCRIPT" -o "$pf_script" 2>/dev/null; then
+			if grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$pf_script" && \
+			   grep -Fq 'of=/dev/mmcblk0p29' "$pf_script" && \
+			   ! grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$pf_script"; then
+				echo "[OK] 兼容性：install-to-emmc.sh 为 p16+p29 布局"
+			else
+				echo "[FAIL] 兼容性：install-to-emmc.sh 不是 p16+p29 布局（旧 Release）"
+				ok=0
+			fi
+		else
+			echo "[FAIL] 无法读取 install-to-emmc.sh 检查布局"
+			ok=0
+		fi
+		rm -f "$pf_script" 2>/dev/null || true
+		pf_kurl="$(github_url "$BASE/$KERNEL")"
+		pf_len_kernel=$(get_content_length "$pf_kurl"); [ "$pf_len_kernel" -gt 0 ] || pf_len_kernel=$(get_content_length "$BASE/$KERNEL")
+		if [ -b /dev/mmcblk0p16 ] && [ "${pf_len_kernel:-0}" -gt 0 ]; then
+			pf_p16=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
+			if [ "$pf_len_kernel" -le "$pf_p16" ]; then echo "[OK] 容量匹配：kernel $(human_bytes "$pf_len_kernel") ≤ p16 $(human_bytes "$pf_p16")"; else echo "[FAIL] kernel 超过 p16 容量"; ok=0; fi
+		fi
+	else
+		pf_check_asset "sysupgrade" "$SYSUM"
+		pf_check_asset "kmod 离线包" "$KMOD"
+	fi
+	echo "[INFO] eMMC 健康：$(emmc_health_info)"
+	if echo "$(emmc_health_info)" | grep -q 'dmesg_errors=0'; then :; else echo "[WARN] 检测到 eMMC/IO 相关 dmesg 报错，安装前请确认备份"; fi
+	if [ "$ok" = 1 ]; then echo "result=pass"; else echo "result=fail"; fi
+	echo "release_tag=${TAG:-latest}"
+	[ "$ok" = 1 ]
+}
+
 run_install() {
-	sys="$1"; tag="$2"
+	sys="$1"; tag="$2"; local_dir="$3"
+	LOCAL=0; [ -n "$local_dir" ] && LOCAL=1
+	HIST_FILE=""; HIST_MODE=""; HIST_TARGET=""; HIST_TAG="$tag"; HIST_DONE=0
 	exec >>"$LOG" 2>&1
-	say "===== 开始安装 $sys (${tag:-latest}) ====="
+	say "===== 开始安装 $sys (${tag:-latest})${local_dir:+ [本地:$local_dir]} ====="
 	task_add env_check "检查环境与 GPT 布局" "检查过渡固件启动、目标分区与布局"
 	is_transition_root || fail "当前不是从 p17+p27 过渡固件启动，拒绝覆盖目标系统"
 	layout=$(detect_layout)
@@ -371,73 +826,87 @@ run_install() {
 	say "当前 GPT 布局: $layout，eMMC 总扇区: $N"
 	[ "$layout" = legacy ] || fail "当前 GPT 不是兼容布局（p27=1GiB 过渡，p28=3GiB，p29=实际剩余空间）；请先刷入 GPT 并重启"
 	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p17 ] && [ -b /dev/mmcblk0p18 ] && [ -b /dev/mmcblk0p27 ] && [ -b /dev/mmcblk0p28 ] && [ -b /dev/mmcblk0p29 ] || fail "找不到 p16/p17/p18/p27/p28/p29"
-
-	case "$sys" in
-		inextos|inextos-612|inextos-618|inextos-mainline)
-			MODE=inextos
-			REPO=leileia-bot/ax1800pro-iNextOS
-			SYSNAME="iNextOS 主线测试版"
-			KERNEL=inextos-kernel.itb
-			ROOTFS=inextos-rootfs-ax1800pro.ext4.xz
-			SCRIPT=install-to-emmc.sh
-			SUMS=sha256sums.txt
-			if [ "$tag" = "latest" ]; then tag=""; fi
-			if [ -n "$tag" ]; then BASE="https://github.com/$REPO/releases/download/$tag"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
-			;;
-		imwrt-yes|imwrt-no)
-			MODE=imwrt
-			case "$sys" in
-				imwrt-yes) VARIANT=ax1800pro-wifi-yes; VLABEL="WiFi-YES"; SYSNAME="IMWrt WiFi-YES" ;;
-				imwrt-no) VARIANT=ax1800pro-wifi-no; VLABEL="WiFi-NO"; SYSNAME="IMWrt WiFi-NO" ;;
-			esac
-			REPO=leileia-bot/ax1800pro-IMWrt
-			if [ -z "$tag" ] || [ "$tag" = "latest" ]; then
-				tag=$(imwrt_latest_tag_for "$VARIANT")
-				[ -n "$tag" ] || fail "无法获取 IMWrt $VLABEL 最新 Release tag"
-			fi
-			printf '%s\n' "$tag" | grep -Eq "^${VARIANT}-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]$" \
-				|| fail "IMWrt tag 与变体不匹配: $tag"
-			SYSUM="immortalwrt-qualcommax-ipq60xx-jdcloud_re-ss-01-squashfs-sysupgrade.bin"
-			KMOD="kmod-${tag}.zip"
-			BASE="https://github.com/$REPO/releases/download/$tag"
-			;;
-		*) fail "未知系统版本: $sys" ;;
-	esac
-	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB）"
+	resolve_target "$sys" "$tag" || fail "$RESOLVE_ERR"
+	HIST_TAG="${TAG:-latest}"; HIST_TARGET="$SYSNAME"; HIST_MODE="$MODE"
+	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB），目标 ${TAG:-latest}"
 
 	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
 	[ "$MODE" = inextos ] && { command -v xz >/dev/null 2>&1 || fail "缺少 xz"; }
 	[ "$MODE" = imwrt ] && { command -v unzip >/dev/null 2>&1 || fail "缺少 unzip"; }
 
 	P29_GIB=$(gib_from_sectors "$(p29_size)")
-	set_state running "格式化 p28/p29"
-	task_add fmt_p28 "格式化 p28" "清空下载工作区和 kmod 源（ext4，3GiB）"
-	format_ext4_part mmcblk0p28 p28-source fmt_p28 || fail "格式化 p28 失败"
-	task_finish fmt_p28 0 0 "p28 已格式化为 ext4（3.00 GiB）"
+	if [ "$LOCAL" = 1 ]; then
+		task_add fmt_p28 "使用本地固件" "跳过格式化 p28，直接读取本地目录"
+	else
+		task_add fmt_p28 "格式化 p28" "清空下载工作区和 kmod 源（ext4，3GiB）"
+		format_ext4_part mmcblk0p28 p28-source fmt_p28 || fail "格式化 p28 失败"
+		task_finish fmt_p28 0 0 "p28 已格式化为 ext4（3.00 GiB）"
+	fi
 
+	set_state running "挂载 p28"
+	task_add mount_p28 "挂载 p28" "挂载 p28 作为工作/备份分区"
+	MNT=$(mount_partition mmcblk0p28 /mnt/mmcblk0p28 mount_p28) || fail "p28 无法挂载"
+	HIST_FILE="$MNT/fwinstaller-history.log"
+	task_finish mount_p28 0 0 "p28 已挂载到 $MNT"
+	if [ "$LOCAL" = 1 ]; then
+		case "$local_dir" in
+			/mnt/*|/tmp/*) ;;
+			*) fail "本地固件目录必须位于 /mnt/ 或 /tmp/ 下（避免越界）" ;;
+		esac
+		[ -d "$local_dir" ] || fail "本地固件目录不存在: $local_dir"
+		HIST_FILE="$MNT/fwinstaller-history.log"
+		task_finish fmt_p28 0 0 "使用本地目录 $local_dir（p28 未格式化）"
+	fi
+
+	set_state running "备份旧配置"
+	task_add backup_cfg "备份旧配置" "只读挂载旧系统，把配置备份到 p28"
+	if [ "$MODE" = inextos ]; then
+		backup_config_from_part mmcblk0p29 inextos "$MNT"
+	else
+		mkdir -p "$MNT/$BACKUP_DIRNAME" 2>/dev/null || true
+		backup_config_from_part mmcblk0p22 imwrt "$MNT"
+		ls "$MNT/$BACKUP_DIRNAME"/imwrt-config-*.tar.gz >/dev/null 2>&1 || backup_config_from_part mmcblk0p18 imwrt "$MNT"
+	fi
+	task_finish backup_cfg 0 0 "旧配置备份检查完成（有则保存在 $MNT/$BACKUP_DIRNAME/）"
+
+	set_state running "格式化 p29"
 	task_add fmt_p29 "格式化 p29" "清空旧系统/数据盘（ext4，${P29_GIB}GiB）"
 	format_ext4_part mmcblk0p29 p29-data fmt_p29 || fail "格式化 p29 失败"
 	task_finish fmt_p29 0 0 "p29 已格式化为 ext4（${P29_GIB} GiB）"
 
 	if [ "$MODE" = inextos ]; then
 		set_state running "准备 $SYSNAME 下载工作区"
-		task_add work "准备下载工作区" "挂载 p28 并检查可用空间"
-		MNT=$(mount_partition mmcblk0p28 /mnt/p28 work) || fail "p28 无法挂载为下载区"
-		WORK="$MNT/fwinstaller-work"
-		say "下载目录: $WORK（挂载点 $MNT）"
-		FREE=$(df -Pm "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
-		say "工作区可用空间: ${FREE:-unknown} MiB"
-		[ "${FREE:-0}" -ge 1300 ] || fail "工作区可用空间不足 1300MiB"
-		task_finish work 0 0 "已挂载 $MNT，可用 ${FREE:-unknown} MiB"
-
-		rm -rf "$WORK" || fail "清理旧工作目录失败"
-		mkdir -p "$WORK" || fail "创建 $WORK 失败"
+		task_add work "准备下载工作区" "准备 p28 工作目录并检查可用空间"
+		if [ "$LOCAL" = 1 ]; then
+			WORK="$local_dir"
+			[ "$WORK" = "$MNT" ] || case "$WORK" in "$MNT"/*) ;; *) say "本地目录在 p28 挂载点之外: $WORK" ;; esac
+			FREE=$(df -Pm "$WORK" 2>/dev/null | awk 'NR==2 {print $4}')
+			say "本地固件目录: $WORK（可用 ${FREE:-unknown} MiB）"
+			task_finish work 0 0 "使用本地目录 $WORK（可用 ${FREE:-unknown} MiB）"
+		else
+			WORK="$MNT/fwinstaller-work"
+			say "下载目录: $WORK（挂载点 $MNT）"
+			FREE=$(df -Pm "$MNT" 2>/dev/null | awk 'NR==2 {print $4}')
+			say "工作区可用空间: ${FREE:-unknown} MiB"
+			[ "${FREE:-0}" -ge 1300 ] || fail "工作区可用空间不足 1300MiB"
+			task_finish work 0 0 "已挂载 $MNT，可用 ${FREE:-unknown} MiB"
+			rm -rf "$WORK" || fail "清理旧工作目录失败"
+			mkdir -p "$WORK" || fail "创建 $WORK 失败"
+		fi
 		cd "$WORK" || fail "进入 $WORK 失败"
 
-		download_file "$KERNEL" "$BASE/$KERNEL" dl_kernel
-		download_file "$ROOTFS" "$BASE/$ROOTFS" dl_rootfs
-		download_file "$SCRIPT" "$BASE/$SCRIPT" dl_script
-		download_file "$SUMS" "$BASE/$SUMS" dl_sums
+		if [ "$LOCAL" = 1 ]; then
+			task_add dl_local "使用本地固件" "检查本地 iNextOS 文件"
+			for f in "$KERNEL" "$ROOTFS" "$SCRIPT" "$SUMS"; do
+				[ -s "$WORK/$f" ] || fail "本地目录缺少 $f（需要 $KERNEL / $ROOTFS / $SCRIPT / $SUMS）"
+			done
+			task_finish dl_local 0 0 "本地文件齐全"
+		else
+			download_file "$KERNEL" "$BASE/$KERNEL" dl_kernel
+			download_file "$ROOTFS" "$BASE/$ROOTFS" dl_rootfs
+			download_file "$SCRIPT" "$BASE/$SCRIPT" dl_script
+			download_file "$SUMS" "$BASE/$SUMS" dl_sums
+		fi
 
 		set_state running "校验 SHA256"
 		task_add verify "校验文件 SHA256" "校验内核、rootfs 与安装脚本"
@@ -451,12 +920,11 @@ run_install() {
 		done
 		RSHA=$(awk -v f="$ROOTFS" '$2 == f { print $1; exit }' "$SUMS")
 		[ -n "$RSHA" ] || fail "无法取得 rootfs SHA256"
-		# 防止拿到旧 p28 布局的 iNextOS Release（其 rootfs 会被写进 p29 导致无法启动）
 		if ! grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$WORK/$SCRIPT" || \
 		   ! grep -Fq 'of=/dev/mmcblk0p29' "$WORK/$SCRIPT" || \
 		   grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$WORK/$SCRIPT"; then
 			task_set verify failed -1 0 0 0 "iNextOS Release 布局不匹配（不是 p29 rootfs 布局）"
-			fail "iNextOS Release 仍是旧 p28 布局（install-to-emmc.sh 未切到 p29），拒绝安装；请等待新版 Release"
+			fail "iNextOS 固件仍是旧 p28 布局（install-to-emmc.sh 未切到 p29），拒绝安装"
 		fi
 		task_finish verify 0 0 "3 个文件 SHA256 与 p29 布局校验全部通过"
 
@@ -492,35 +960,55 @@ run_install() {
 		fi
 		task_finish slot 0 0 "bootconfig 已切回槽 A（下次从 p16 启动）"
 		say "已切回启动槽 A（p16），p17+p27 过渡固件保持不变"
+		record_history_ok "写入 p16 内核 + p29 rootfs，已切回槽 A"
 
-		task_add cleanup "清理临时工作区" "删除下载缓存并卸载 $MNT"
+		task_add cleanup "清理临时工作区" "清理下载缓存并卸载 $MNT"
 		set_state running "清理临时工作区"
-		rm -rf "$WORK" 2>/dev/null || true
+		if [ "$LOCAL" = 1 ]; then
+			task_set cleanup running -1 0 0 0 "保留本地固件目录并卸载 p28"
+		else
+			rm -rf "$WORK" 2>/dev/null || true
+		fi
 		sync
 		umount "$MNT" 2>/dev/null || true
-		task_finish cleanup 0 0 "已清理 p28 下载缓存并卸载 $MNT"
+		task_finish cleanup 0 0 "已清理临时工作区并卸载 $MNT"
 		set_state done "$SYSNAME 安装完成并已切回槽 A，请手动重启进入 p16 新系统"
 		say "===== $SYSNAME 全部完成，启动槽已设为 A（p16），未自动重启 ====="
 		return 0
 	fi
 
-	# IMWrt：p28 只保留 kmod packages；安装镜像放 /tmp，重启自动清空
+	# IMWrt：p28 只保留 kmod packages；远端镜像放 /tmp，重启自动清空
 	set_state running "准备 IMWrt 安装"
-	task_add work "准备 IMWrt 安装" "挂载 p28 并准备 /tmp 下载区"
-	MNT=$(mount_partition mmcblk0p28 /mnt/mmcblk0p28 work) || fail "p28 无法挂载"
-	WORK=/tmp/fwinstaller-imwrt
-	rm -rf "$WORK" || fail "清理旧 /tmp 工作目录失败"
-	mkdir -p "$WORK" || fail "创建 $WORK 失败"
-	FREE=$(df -Pm /tmp 2>/dev/null | awk 'NR==2 {print $4}')
-	say "/tmp 可用空间: ${FREE:-unknown} MiB"
-	[ "${FREE:-0}" -ge 128 ] || fail "/tmp 可用空间不足 128MiB"
-	task_finish work 0 0 "p28 已挂载，/tmp 可用 ${FREE:-unknown} MiB"
+	task_add work "准备 IMWrt 安装" "准备 /tmp 下载区或本地目录"
+	if [ "$LOCAL" = 1 ]; then
+		WORK="$local_dir"
+		for f in "$SYSUM" "$KMOD"; do
+			[ -s "$WORK/$f" ] || fail "本地目录缺少 $f"
+		done
+		FREE=$(df -Pm "$WORK" 2>/dev/null | awk 'NR==2 {print $4}')
+		task_finish work 0 0 "使用本地目录 $WORK（可用 ${FREE:-unknown} MiB）"
+	else
+		WORK=/tmp/fwinstaller-imwrt
+		rm -rf "$WORK" || fail "清理旧 /tmp 工作目录失败"
+		mkdir -p "$WORK" || fail "创建 $WORK 失败"
+		FREE=$(df -Pm /tmp 2>/dev/null | awk 'NR==2 {print $4}')
+		say "/tmp 可用空间: ${FREE:-unknown} MiB"
+		[ "${FREE:-0}" -ge 128 ] || fail "/tmp 可用空间不足 128MiB"
+		task_finish work 0 0 "p28 已挂载，/tmp 可用 ${FREE:-unknown} MiB"
+	fi
 	cd "$WORK" || fail "进入 $WORK 失败"
 
-	download_file "$SYSUM" "$BASE/$SYSUM" dl_sysupgrade
-	download_file "$KMOD" "$BASE/$KMOD" dl_kmod
+	if [ "$LOCAL" = 1 ]; then
+		task_add dl_local "使用本地固件" "检查本地 IMWrt sysupgrade 与 kmod"
+		[ -s "$WORK/$SYSUM" ] || fail "本地 sysupgrade 文件为空"
+		[ -s "$WORK/$KMOD" ] || fail "本地 kmod 文件为空"
+		task_finish dl_local 0 0 "本地文件齐全"
+	else
+		download_file "$SYSUM" "$BASE/$SYSUM" dl_sysupgrade
+		download_file "$KMOD" "$BASE/$KMOD" dl_kmod
+	fi
 
-	set_state running "校验下载文件"
+	set_state running "校验文件"
 	task_add verify "校验 IMWrt 文件" "检查 sysupgrade tar 与 kmod zip"
 	[ -s "$WORK/$SYSUM" ] || fail "sysupgrade 文件为空"
 	[ -s "$WORK/$KMOD" ] || fail "kmod 文件为空"
@@ -531,12 +1019,12 @@ run_install() {
 	unzip -l "$WORK/$KMOD" >/dev/null 2>&1 || fail "kmod zip 无法读取或已损坏"
 	task_finish verify 0 0 "sysupgrade 与 kmod 包校验通过"
 
-	task_add extract "解压 kmod 到 p28" "解压到 /mnt/mmcblk0p28/，保留 packages/ 目录"
+	task_add extract "解压 kmod 到 p28" "解压到 $MNT/，保留 packages/ 目录"
 	set_state running "解压 kmod 到 p28"
 	rm -rf "$MNT/packages"
 	say "解压 $KMOD -> $MNT/"
 	unzip -o -q "$WORK/$KMOD" -d "$MNT" || fail "kmod 解压失败"
-	[ -f "$MNT/packages/packages.adb" ] || fail "kmod 解压后缺少 /mnt/mmcblk0p28/packages/packages.adb"
+	[ -f "$MNT/packages/packages.adb" ] || fail "kmod 解压后缺少 $MNT/packages/packages.adb"
 	APK_COUNT=$(ls "$MNT/packages"/*.apk 2>/dev/null | wc -l)
 	[ "${APK_COUNT:-0}" -gt 0 ] || fail "kmod 解压后没有 .apk 包"
 	say "kmod 已解压到 $MNT/packages（${APK_COUNT} 个 apk）"
@@ -561,7 +1049,6 @@ run_install() {
 	P18_BYTES=$(( $(cat /sys/class/block/mmcblk0p18/size 2>/dev/null || echo 0) * 512 ))
 	[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "IMWrt kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
 	[ "$ROOT_BYTES" -le "$P18_BYTES" ] || fail "IMWrt root 超过 p18 容量: $ROOT_BYTES > $P18_BYTES"
-	# 先失效 p16 内核头，再写 p18 rootfs，最后写 p16 内核，避免中途断电后从半写镜像启动
 	dd if=/dev/zero of=/dev/mmcblk0p16 bs=512 count=8 conv=fsync >>"$LOG" 2>&1 || true
 	task_set flash running -1 0 0 0 "写入 IMWrt rootfs 到 p18（约数分钟，请勿断电）"
 	say "== 写 IMWrt root 到 p18（$ROOT_BYTES bytes）=="
@@ -569,7 +1056,6 @@ run_install() {
 		task_set flash failed -1 0 0 0 "写入 p18 rootfs 失败"
 		fail "写入 p18 rootfs 失败"
 	fi
-	# 与 OpenWrt emmc_upgrade_tar 一致：按 64KiB 对齐后在 rootfs 末尾清 8 个扇区，去掉旧 overlay 标记
 	RSECT=$(( (ROOT_BYTES + 511) / 512 ))
 	RALIGN=$(( (RSECT + 127) / 128 * 128 ))
 	dd if=/dev/zero of=/dev/mmcblk0p18 bs=512 seek="$RALIGN" count=8 conv=fsync >>"$LOG" 2>&1 || true
@@ -582,7 +1068,6 @@ run_install() {
 	fi
 	sync
 	rm -rf "$EX" 2>/dev/null || true
-	umount "$MNT" 2>/dev/null || say "警告: p28 卸载失败，重启后由 IMWrt fstab 重新挂载"
 	say "写入完成：p16 内核 + p18 rootfs（p17/p27 过渡固件保留，p28 kmod 源，p29 数据盘）"
 	task_finish flash 0 0 "IMWrt 已直接写入 p16 内核与 p18 rootfs（p27 未改动）"
 
@@ -594,9 +1079,198 @@ run_install() {
 		fail "写入 bootconfig 槽 A 失败；IMWrt 已写入 p16+p18，请进 U-Boot 手动切回槽 A"
 	fi
 	task_finish slot 0 0 "bootconfig 已切回槽 A（下次从 p16 启动）"
-	rm -rf "$WORK" 2>/dev/null || true
+	record_history_ok "写入 p16 内核 + p18 rootfs，已切回槽 A"
+	if [ "$LOCAL" != 1 ]; then rm -rf "$WORK" 2>/dev/null || true; fi
+	sync
+	umount "$MNT" 2>/dev/null || say "警告: p28 卸载失败，重启后由 IMWrt fstab 重新挂载"
 	set_state done "IMWrt ${VLABEL} 安装完成，即将自动重启进入槽 A"
 	say "===== IMWrt 安装完成，即将自动重启进入槽 A（p16+p18）====="
+	schedule_reboot
+}
+
+
+kernel_only() {
+	ko_tag="$1"
+	HIST_FILE=""; HIST_MODE="inextos-kernel"; HIST_TARGET="iNextOS 内核+模块"; HIST_TAG="${ko_tag:-latest}"; HIST_DONE=0
+	exec >>"$LOG" 2>&1
+	say "===== 局部更新 iNextOS 内核+模块 (${ko_tag:-latest}) ====="
+	task_add env_check "检查环境" "检查过渡固件、GPT 与 p29 rootfs"
+	is_transition_root || fail "当前不是从过渡固件启动，拒绝局部更新"
+	[ "$(detect_layout)" = legacy ] || fail "当前 GPT 不是兼容布局"
+	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p29 ] || fail "缺少 p16 或 p29"
+	resolve_target inextos-mainline "$ko_tag" || fail "$RESOLVE_ERR"
+	HIST_TAG="${TAG:-latest}"
+	MODTAR=$(inextos_module_asset "$TAG")
+	task_finish env_check 0 0 "目标 ${TAG:-latest}，模块包 $MODTAR"
+
+	MNT=$(mount_p28_if_needed mmcblk0p28 2>/dev/null || true)
+	[ -n "$MNT" ] && HIST_FILE="$MNT/fwinstaller-history.log"
+
+	task_add work "准备 /tmp 工作区" "仅下载 kernel、模块与 SHA 清单"
+	WORK=/tmp/fwinstaller-kernel
+	rm -rf "$WORK" || fail "清理旧工作目录失败"
+	mkdir -p "$WORK" || fail "创建 $WORK 失败"
+	cd "$WORK" || fail "进入 $WORK 失败"
+	task_finish work 0 0 "工作区 $WORK 就绪"
+	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
+	command -v xz >/dev/null 2>&1 || true
+
+	download_file "$KERNEL" "$BASE/$KERNEL" dl_kernel
+	download_file "$MODTAR" "$BASE/$MODTAR" dl_modules
+	download_file "$SUMS" "$BASE/$SUMS" dl_sums
+
+	set_state running "校验内核与模块包"
+	task_add verify "校验内核与模块" "核对 kernel 与 modules 的 SHA256"
+	for f in "$KERNEL" "$MODTAR"; do
+		expected=$(awk -v f="$f" '$2 == f { print $1; exit }' "$WORK/$SUMS")
+		[ -n "$expected" ] || { [ "$f" = "$MODTAR" ] && continue; fail "sha256sums.txt 缺少 $f"; }
+		actual=$(sha256sum "$WORK/$f" 2>/dev/null | awk '{ print $1 }') || fail "无法计算 $f SHA256"
+		[ "$actual" = "$expected" ] || fail "$f SHA256 校验失败"
+	done
+	tar -tzf "$WORK/$MODTAR" 2>/dev/null | grep -q '^lib/modules/' || fail "模块包缺少 lib/modules/ 目录"
+	task_finish verify 0 0 "kernel 与模块包校验通过"
+
+	set_state running "解压模块到 p29 rootfs"
+	task_add modules "更新 p29 模块目录" "只覆盖 lib/modules，不动 /etc 与其他 rootfs 文件"
+	RMNT=/mnt/fwinstaller-modules
+	umount_partition mmcblk0p29 >/dev/null 2>&1 || true
+	mkdir -p "$RMNT" || fail "创建 $RMNT 失败"
+	mount -o rw /dev/mmcblk0p29 "$RMNT" >/dev/null 2>&1 || fail "无法挂载 p29（rootfs 可能尚未安装）"
+	tar -xzf "$WORK/$MODTAR" -C "$RMNT" || { umount "$RMNT" 2>/dev/null; fail "解压模块到 p29 失败"; }
+	sync
+	umount "$RMNT" >/dev/null 2>&1 || true
+	task_finish modules 0 0 "模块已解压到 p29 的 lib/modules/"
+
+	set_state running "写入 p16 内核"
+	task_add flash "写入 p16 内核" "只覆盖 0:HLOS，保留 p29 与 p17/p18/p27"
+	P16_BYTES=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
+	KERN_BYTES=$(wc -c < "$WORK/$KERNEL")
+	[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
+	if ! dd if="$WORK/$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
+		task_set flash failed -1 0 0 0 "写入 p16 内核失败"
+		fail "写入 p16 内核失败"
+	fi
+	sync
+	task_finish flash 0 0 "p16 内核已更新（$KERN_BYTES bytes）"
+
+	task_add slot "切回启动槽 A" "kernel 与 p29 模块配套使用"
+	if [ ! -x /usr/sbin/fwgpt ] || ! /usr/sbin/fwgpt bootslot 0 >>"$LOG" 2>&1; then
+		task_set slot failed -1 0 0 0 "fwgpt bootslot 0 失败"
+		fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
+	fi
+	task_finish slot 0 0 "bootconfig 已切回槽 A"
+	record_history_ok "仅更新 p16 内核与 p29/lib/modules，已切回槽 A"
+	rm -rf "$WORK" 2>/dev/null || true
+	[ -n "$MNT" ] && umount "$MNT" >/dev/null 2>&1 || true
+	set_state done "iNextOS 内核+模块局部更新完成（p29 其余内容保留），请手动重启"
+	say "===== iNextOS 内核+模块局部更新完成，未自动重启 ====="
+}
+
+kmod_only() {
+	kmod_sys="$1"; kmod_tag="$2"
+	HIST_FILE=""; HIST_MODE="imwrt-kmod"; HIST_TARGET="$kmod_sys"; HIST_TAG="${kmod_tag:-latest}"; HIST_DONE=0
+	exec >>"$LOG" 2>&1
+	say "===== 局部更新 IMWrt kmod 离线源 ($kmod_sys ${kmod_tag:-latest}) ====="
+	task_add env_check "检查环境" "检查过渡固件与 GPT 布局"
+	is_transition_root || fail "当前不是从过渡固件启动，拒绝局部更新"
+	[ "$(detect_layout)" = legacy ] || fail "当前 GPT 不是兼容布局"
+	resolve_target "$kmod_sys" "$kmod_tag" || fail "$RESOLVE_ERR"
+	[ "$MODE" = imwrt ] || fail "kmod 局部更新仅支持 IMWrt"
+	HIST_TARGET="$SYSNAME"; HIST_TAG="${TAG:-latest}"
+	task_finish env_check 0 0 "目标 $SYSNAME ${TAG:-latest}"
+
+	WORK=/tmp/fwinstaller-kmod
+	rm -rf "$WORK" || fail "清理旧工作目录失败"
+	mkdir -p "$WORK" || fail "创建 $WORK 失败"
+	cd "$WORK" || fail "进入 $WORK 失败"
+	download_file "$KMOD" "$BASE/$KMOD" dl_kmod
+
+	task_add verify "校验 kmod 离线包" "检查 zip 可读"
+	unzip -l "$WORK/$KMOD" >/dev/null 2>&1 || fail "kmod zip 无法读取或已损坏"
+	task_finish verify 0 0 "kmod zip 校验通过"
+
+	task_add extract "更新 p28 kmod 源" "清空旧 packages 并解压新 kmod"
+	MNT=$(mount_partition mmcblk0p28 /mnt/mmcblk0p28 work) || fail "p28 无法挂载"
+	HIST_FILE="$MNT/fwinstaller-history.log"
+	rm -rf "$MNT/packages"
+	unzip -o -q "$WORK/$KMOD" -d "$MNT" || fail "kmod 解压失败"
+	[ -f "$MNT/packages/packages.adb" ] || fail "kmod 解压后缺少 packages/packages.adb"
+	APK_COUNT=$(ls "$MNT/packages"/*.apk 2>/dev/null | wc -l)
+	[ "${APK_COUNT:-0}" -gt 0 ] || fail "kmod 解压后没有 .apk 包"
+	sync
+	task_finish extract 0 0 "p28/packages 已更新（${APK_COUNT} 个 apk）"
+	record_history_ok "仅更新 p28/packages（${APK_COUNT} 个 apk）"
+	rm -rf "$WORK" 2>/dev/null || true
+	umount "$MNT" >/dev/null 2>&1 || true
+	set_state done "IMWrt kmod 离线源已更新，系统分区未改动"
+	say "===== IMWrt kmod 局部更新完成 ====="
+}
+
+openwrt_install() {
+	ow_file="$1"
+	HIST_FILE=""; HIST_MODE="openwrt-local"; HIST_TARGET="普通 OpenWrt/ImmortalWrt"; HIST_TAG="local"; HIST_DONE=0
+	exec >>"$LOG" 2>&1
+	say "===== 安装普通 OpenWrt sysupgrade 到槽 A：$ow_file ====="
+	task_add env_check "检查环境" "检查过渡固件、GPT 与 sysupgrade 文件"
+	is_transition_root || fail "当前不是从过渡固件启动，拒绝写入槽 A"
+	[ "$(detect_layout)" = legacy ] || fail "当前 GPT 不是兼容布局"
+	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ] || fail "缺少 p16 或 p18"
+	[ -s "$ow_file" ] || fail "固件文件不存在或为空: $ow_file"
+	task_finish env_check 0 0 "布局与文件检查通过"
+
+	set_state running "解析 sysupgrade"
+	task_add unpack "解析 sysupgrade" "定位 kernel/root 并解包到 /tmp"
+	KENTRY=$(tar -tf "$ow_file" 2>/dev/null | grep -E '(^|/)kernel$' | head -1)
+	RENTRY=$(tar -tf "$ow_file" 2>/dev/null | grep -E '(^|/)root$' | head -1)
+	[ -n "$KENTRY" ] && [ -n "$RENTRY" ] || fail "文件不是 OpenWrt sysupgrade tar（缺少 kernel 或 root）"
+	case "$KENTRY" in /*|*..*) fail "sysupgrade 包 entry 不安全: $KENTRY" ;; esac
+	case "$RENTRY" in /*|*..*) fail "sysupgrade 包 entry 不安全: $RENTRY" ;; esac
+	WORK=/tmp/fwinstaller-openwrt
+	rm -rf "$WORK" || fail "清理旧工作目录失败"
+	mkdir -p "$WORK" || fail "创建 $WORK 失败"
+	FREE=$(df -Pm /tmp 2>/dev/null | awk 'NR==2 {print $4}')
+	[ "${FREE:-0}" -ge 96 ] || fail "/tmp 可用空间不足 96MiB（当前 ${FREE:-unknown}）"
+	tar -xf "$ow_file" -C "$WORK" "$KENTRY" "$RENTRY" || fail "解包 sysupgrade kernel/root 失败"
+	KIMG="$WORK/$KENTRY"; RIMG="$WORK/$RENTRY"
+	[ -s "$KIMG" ] && [ -s "$RIMG" ] || fail "解包后缺少 kernel 或 root"
+	task_finish unpack 0 0 "已解包 kernel/root（kernel=$(wc -c < "$KIMG") bytes, root=$(wc -c < "$RIMG") bytes）"
+
+	task_add flash "写入 p16+p18" "仅更新槽 A 内核与 rootfs（p17/p27 过渡固件与 p28/p29 保留）"
+	set_state running "刷写槽 A p16+p18（请勿断电）"
+	KERN_BYTES=$(wc -c < "$KIMG"); ROOT_BYTES=$(wc -c < "$RIMG")
+	P16_BYTES=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
+	P18_BYTES=$(( $(cat /sys/class/block/mmcblk0p18/size 2>/dev/null || echo 0) * 512 ))
+	[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
+	[ "$ROOT_BYTES" -le "$P18_BYTES" ] || fail "root 超过 p18 容量: $ROOT_BYTES > $P18_BYTES"
+	[ "$ROOT_BYTES" -gt 1048576 ] || fail "root 镜像过小: $ROOT_BYTES"
+	dd if=/dev/zero of=/dev/mmcblk0p16 bs=512 count=8 conv=fsync >>"$LOG" 2>&1 || true
+	task_set flash running -1 0 0 0 "写入 rootfs 到 p18（请勿断电）"
+	if ! dd if="$RIMG" of=/dev/mmcblk0p18 bs=4M conv=fsync >>"$LOG" 2>&1; then
+		task_set flash failed -1 0 0 0 "写入 p18 rootfs 失败"
+		fail "写入 p18 rootfs 失败"
+	fi
+	RSECT=$(( (ROOT_BYTES + 511) / 512 ))
+	RALIGN=$(( (RSECT + 127) / 128 * 128 ))
+	dd if=/dev/zero of=/dev/mmcblk0p18 bs=512 seek="$RALIGN" count=8 conv=fsync >>"$LOG" 2>&1 || true
+	sync
+	task_set flash running -1 0 0 0 "写入 kernel 到 p16（请勿断电）"
+	if ! dd if="$KIMG" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
+		task_set flash failed -1 0 0 0 "写入 p16 内核失败"
+		fail "写入 p16 内核失败"
+	fi
+	sync
+	task_finish flash 0 0 "普通 OpenWrt 已写入 p16+p18（p27 过渡固件保留）"
+
+	task_add slot "切换启动槽到 A" "写入 bootconfig 槽 0"
+	if [ ! -x /usr/sbin/fwgpt ] || ! /usr/sbin/fwgpt bootslot 0 >>"$LOG" 2>&1; then
+		task_set slot failed -1 0 0 0 "fwgpt bootslot 0 失败"
+		fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
+	fi
+	task_finish slot 0 0 "bootconfig 已切回槽 A"
+	record_history_ok "写入普通 OpenWrt 到 p16+p18，已切回槽 A"
+	rm -rf "$WORK" 2>/dev/null || true
+	set_state done "普通 OpenWrt 已写入槽 A（p16+p18），即将自动重启"
+	say "===== 普通 OpenWrt 安装完成，即将自动重启进入槽 A ====="
 	schedule_reboot
 }
 
@@ -604,6 +1278,7 @@ set_slot() {
 	slot="$1"
 	case "$slot" in 0|1) ;; *) echo "错误: 槽位必须是 0 或 1"; return 2 ;; esac
 	if job_busy; then echo "错误: 安装任务运行中，不能切换启动槽"; return 1; fi
+	reason=$(slot_check_reason "$slot") || { echo "错误: 目标槽校验失败：$reason；拒绝切槽以避免无法启动"; return 1; }
 	[ -x /usr/sbin/fwgpt ] || { echo "错误: 缺少 /usr/sbin/fwgpt"; return 1; }
 	out=$(/usr/sbin/fwgpt bootslot "$slot" 2>&1) || { echo "错误: 写入 bootconfig 失败: $out"; return 1; }
 	sync
@@ -624,13 +1299,21 @@ manual_reboot() {
 }
 
 start_job() {
-	kind="$1"; target="$2"; tag="$3"
+	kind="$1"; target="$2"; tag="$3"; extra="$4"
 	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then echo "已有任务在运行"; exit 1; fi
 	rm -f "$PIDFILE" "$STATE" "$LOG" "$TASKS" /tmp/fwinstaller-mkfs.out
 	mkdir -p "$TAGDIR"
 	printf 'state=starting\nstep=启动后台任务\n' > "$STATE"
-	if ! start-stop-daemon -S -b -m -p "$PIDFILE" -x /usr/sbin/fwinstaller -- "$kind" "$target" "$tag"; then echo "错误: 启动后台任务失败"; exit 1; fi
+	if ! start-stop-daemon -S -b -m -p "$PIDFILE" -x /usr/sbin/fwinstaller -- "$kind" "$target" "$tag" "$extra"; then echo "错误: 启动后台任务失败"; exit 1; fi
 	echo "started"
+}
+
+validate_sys_arg() {
+	case "$1" in
+		inextos|inextos-612|inextos-618|inextos-mainline) echo "inextos-mainline" ;;
+		imwrt-yes|imwrt-no) echo "$1" ;;
+		*) return 1 ;;
+	esac
 }
 
 case "$1" in
@@ -638,19 +1321,40 @@ case "$1" in
 	refresh-tags) refresh_tags ;;
 	tasks) tasks_cmd ;;
 	log) tail -n 120 "$LOG" 2>/dev/null || true ;;
+	history) history_cmd ;;
+	backups) backups_cmd ;;
+	preflight) preflight_cmd "$2" "$3" ;;
+	set-mirror) set_mirror_cmd "$2" || exit $? ;;
+	restore-config) restore_config_cmd "$2" || exit $? ;;
 	gpt)
-		case "$2" in inextos) start_job _gpt inextos ;; *) echo "用法: fwinstaller gpt inextos"; exit 2 ;; esac ;;
+		case "$2" in inextos) start_job _gpt inextos "" "" ;; *) echo "用法: fwinstaller gpt inextos"; exit 2 ;; esac ;;
 	start)
 		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
-		case "$2" in
-			inextos|inextos-612|inextos-618|inextos-mainline) sys=inextos-mainline ;;
-			imwrt-yes|imwrt-no) sys="$2" ;;
-			*) echo "错误: 只支持 inextos-mainline、imwrt-yes、imwrt-no"; exit 2 ;;
-		esac
+		sys=$(validate_sys_arg "$2") || { echo "错误: 只支持 inextos-mainline、imwrt-yes、imwrt-no"; exit 2; }
 		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
-		start_job _run "$sys" "$3" ;;
+		start_job _run "$sys" "$3" "" ;;
+	start-local)
+		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
+		sys=$(validate_sys_arg "$2") || { echo "错误: start-local 只支持 inextos-mainline、imwrt-yes、imwrt-no"; exit 2; }
+		[ -n "$3" ] || { echo "错误: 缺少本地固件目录"; exit 2; }
+		if [ -n "$4" ] && [ "$4" != "latest" ]; then echo "$4" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
+		start_job _run "$sys" "$4" "$3" ;;
+	start-openwrt)
+		[ -n "$2" ] || { echo "用法: fwinstaller start-openwrt <sysupgrade.bin 路径>"; exit 2; }
+		start_job _openwrt "$2" "" "" ;;
+	start-kernel-only)
+		if [ -n "$2" ] && [ "$2" != "latest" ]; then echo "$2" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
+		start_job _kernel "$2" "" "" ;;
+	start-kmod-only)
+		sys=$(validate_sys_arg "$2") || { echo "错误: start-kmod-only 只支持 imwrt-yes、imwrt-no"; exit 2; }
+		case "$sys" in imwrt-yes|imwrt-no) ;; *) echo "错误: start-kmod-only 只支持 imwrt-yes、imwrt-no"; exit 2 ;; esac
+		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
+		start_job _kmod "$sys" "$3" "" ;;
 	_gpt) write_gpt "$2" ;;
-	_run) run_install "$2" "$3" ;;
+	_run) run_install "$2" "$3" "$4" ;;
+	_openwrt) openwrt_install "$2" ;;
+	_kernel) kernel_only "$2" ;;
+	_kmod) kmod_only "$2" "$3" ;;
 	reboot) manual_reboot || exit 1 ;;
 	set-slot) set_slot "$2" || exit $? ;;
 	boot)
@@ -658,5 +1362,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|gpt inextos|start <inextos-mainline|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|imwrt>|gpt inextos|start <sys> [tag]|start-local <sys> <dir> [tag]|start-openwrt <file>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac
