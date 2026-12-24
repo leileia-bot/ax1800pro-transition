@@ -175,7 +175,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 安装任务运行期间上述按钮自动禁用，后端也会拒绝执行，避免和刷写流程冲突。
 
 
-## 固件安装器 1.4.0 增强
+## 固件安装器 1.4.1 增强
 
 - **安装前一键预检**：每个版本卡片新增「预检」，正式刷入前也会自动预检；检查过渡固件启动环境、GPT 布局、p16/p18/p29 容量、Release 资源可达性、iNextOS `install-to-emmc.sh` 的 p29 布局与 eMMC 健康，不通过会阻止安装。
 - **指定 Release 标签**：版本输入框可留空（latest）或填写具体 tag；`start` / `start-local` 后端会按变体校验 tag 格式。
@@ -186,6 +186,6 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - **配置备份与恢复**：安装 iNextOS 前尝试只读备份旧 p29 `/etc` 到 `p28/fwinstaller-backup/inextos-etc-*.tar.gz`；安装 IMWrt 前尝试从 p22/p18 备份旧 `/etc/config` 到 `imwrt-config-*.tar.gz`。页面提供「恢复 iNextOS 配置 / 恢复 IMWrt 配置」（使用最新一份对应备份；IMWrt 恢复依赖可写的 p22/p29 配置分区）。
 - **安装历史与日志**：每次安装成功/失败追加到 `p28/fwinstaller-history.log`，页面可查看最近 30 条、刷新备份列表并导出当前原始日志；任务运行中持续写入 `/tmp/fwinstaller.log`。
 - **下载增强**：curl 增加 `--retry 5`、`-C -` 断点续传（失败保留 `.part`）、镜像前缀（`/etc/fwinstaller.conf` 的 `GITHUB_MIRROR`，页面可保存/清空）并在镜像失败时自动回退直连 GitHub；任务卡片显示下载字节、速度与预计剩余时间（ETA）。
-- **局部升级**：iNextOS「仅更新内核 + 模块」只下载 kernel/模块包、覆盖 p16 与 p29 的 `lib/modules/`（保留 `/etc` 与其他 rootfs 文件）并切回槽 A；IMWrt「仅更新 kmod」只重刷 p28/packages，不改系统分区、不重启。
+- **局部升级**：iNextOS「仅更新内核 + 模块」先从 `sha256sums.txt` 解析模块包名并下载 kernel/模块包、覆盖 p16 与 p29 的 `lib/modules/`（保留 `/etc` 与其他 rootfs 文件）并切回槽 A；IMWrt「仅更新 kmod」只重刷 p28/packages，不改系统分区、不重启。
 - **eMMC 健康检查**：状态栏与预检输出 eMMC `life_time` / `pre_eol_info` 及 dmesg 中 mmc/IO 报错计数。
 - 不提供“一键连续 GPT→重启→目标固件”自动链；每步仍由用户确认并手动重启。

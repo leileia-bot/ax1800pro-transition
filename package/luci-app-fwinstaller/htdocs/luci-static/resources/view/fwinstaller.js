@@ -391,7 +391,8 @@ return view.extend({
 			runCmd([ 'start-kernel-only', tag ], '确认仅更新 iNextOS 内核与模块？\n\n只更新 p16 内核和 p29 的 lib/modules/，不格式化 p28/p29，不改 /etc 与其他文件；完成后切回槽 A 并需要手动重启。请确认当前根文件系统版本与目标 Release 匹配。');
 		}
 		function startKmodOnly(sys) {
-			var tag = ((sys === 'imwrt-yes' ? tagImwrtYes : tagImwrtNo) && (sys === 'imwrt-yes' ? tagImwrtYes : tagImwrtNo).value || '').trim();
+			var tagInput = (sys === 'imwrt-yes') ? tagImwrtYes : tagImwrtNo;
+			var tag = (tagInput && tagInput.value || '').trim();
 			runCmd([ 'start-kmod-only', sys, tag ], '确认仅更新 ' + fwName(sys) + ' 的 p28 kmod 离线源？\n\n只清空并重解压 p28/packages/，不改 p16/p18/p27/p29，也不会重启；请先刷入对应版本 sysupgrade 或确认内核/模块版本一致。');
 		}
 		function runAction(args, confirmText, rebooting, okMsg) {
@@ -487,7 +488,7 @@ return view.extend({
 				E('div', { 'style': 'font-size:12px;color:#64748b;margin:8px 0 4px;' }, 'Release 标签（留空 = latest；可填指定 Release tag，安装前会自动预检）'),
 				tagInput,
 				E('div', { 'style': 'margin-top:8px;' }, [ preBtn, b ]),
-				E('div', { 'style': 'font-size:12px;color:#64748b;margin:6px 0 4px;' }, '本地固件目录（可选；不会格式化 p28，目录需含该版本全部 Release 文件）'),
+				E('div', { 'style': 'font-size:12px;color:#64748b;margin:6px 0 4px;' }, '本地固件目录（可选；需先确保 p28 已挂载为 /mnt/mmcblk0p28 并放入全部 Release 文件；本地模式不会格式化 p28）'),
 				localInput,
 				E('div', { 'style': 'margin-top:8px;' }, [ localBtn ])
 			]);
@@ -562,7 +563,7 @@ return view.extend({
 					E('div', { 'style': 'margin-top:8px;' }, [
 						E('div', { 'style': 'font-size:12px;color:#64748b;margin-bottom:4px;' }, '下载镜像前缀（例如 https://ghproxy.net/；会作为完整 GitHub URL 的前置代理。清空并保存 = 直连 GitHub）'),
 						E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
-							(mirrorInput = E('input', { 'type': 'text', 'class': 'fwi-input', 'style': 'flex:1;min-width:240px;', 'placeholder': 'https://example-mirror/', 'autocomplete': 'off' })),
+							(mirrorInput = E('input', { 'type': 'text', 'class': 'fwi-input', 'style': 'flex:1;min-width:240px;', 'placeholder': 'https://example-mirror/', 'autocomplete': 'off', 'input': function() { mirrorInput.dataset.edited = '1'; } })),
 							btnSaveMirror = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': saveMirror }, '保存镜像前缀')
 						])
 					])

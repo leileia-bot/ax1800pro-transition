@@ -445,7 +445,7 @@ latest_tag() {
 			| sed -n 's#.*/releases/tag/##p' | head -1)
 	fi
 	case "$tag" in *'/'*|*'releases'*) tag="" ;; esac
-	cache_put "$cache" "$tag"
+	[ -n "$tag" ] && cache_put "$cache" "$tag"
 	if cached=$(cache_get "$cache"); then printf '%s\n' "$cached"; fi
 }
 
@@ -469,7 +469,9 @@ latest_imwrt_tags() {
 		| sed -n 's#.*<title>\([^<]*\)</title>.*#\1#p' \
 		| grep -E '^ax1800pro-wifi-no-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]$' \
 		| sort -r | head -1)
-	cache_put "$cache" "yes=$yes" "no=$no"
+	if [ -n "$yes" ] || [ -n "$no" ]; then
+		cache_put "$cache" "yes=$yes" "no=$no"
+	fi
 	if cached=$(cache_get "$cache"); then printf '%s\n' "$cached"; fi
 }
 
@@ -719,24 +721,45 @@ inextos_module_asset() {
 	printf '%s\n' "$name"
 }
 
+preflight_check_asset() {
+	pa_label="$1"; pa_asset="$2"
+	pa_url="$PF_BASE/$pa_asset"
+	pa_m="$(github_url "$pa_url")"
+	if [ "$pa_m" != "$pa_url" ] && curl -fsSIL --connect-timeout 8 --max-time 25 "$pa_m" >/dev/null 2>&1; then
+		pa_len=$(get_content_length "$pa_m"); pa_sz=""
+		[ "${pa_len:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$pa_len")）"
+		echo "[OK] $pa_label：$pa_asset${pa_sz}（镜像可达）"
+		return 0
+	fi
+	if curl -fsSIL --connect-timeout 8 --max-time 25 "$pa_url" >/dev/null 2>&1; then
+		pa_len=$(get_content_length "$pa_url"); pa_sz=""
+		[ "${pa_len:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$pa_len")）"
+		if [ "$pa_m" != "$pa_url" ]; then echo "[WARN] $pa_label：镜像不可达，直连 GitHub 可达：$pa_asset${pa_sz}"; else echo "[OK] $pa_label：$pa_asset${pa_sz}"; fi
+		return 0
+	fi
+	echo "[FAIL] $pa_label：$pa_asset 无法访问（镜像与直连均失败）"
+	PF_OK=0
+	return 1
+}
+
 preflight_cmd() {
-	pf_sys="$1"; pf_tag="$2"; ok=1
+	pf_sys="$1"; pf_tag="$2"; PF_OK=1
 	echo "=== 安装前预检（$pf_sys）==="
 	if is_transition_root; then
 		echo "[OK] 当前从 p17+p27 过渡固件启动（槽 $(slot_current)）"
 	else
 		echo "[FAIL] 当前不是从过渡固件启动，禁止安装"
-		ok=0
+		PF_OK=0
 	fi
 	pf_layout=$(detect_layout)
 	if [ "$pf_layout" = legacy ]; then
 		echo "[OK] GPT 布局：p27=1.00GiB / p28=3.00GiB / p29=$(gib_from_sectors "$(p29_size)")GiB"
 	else
 		echo "[FAIL] GPT 不是当前兼容布局（请先刷入 GPT 并重启）"
-		ok=0
+		PF_OK=0
 	fi
 	for part in mmcblk0p16 mmcblk0p17 mmcblk0p18 mmcblk0p27 mmcblk0p28 mmcblk0p29; do
-		if [ -b "/dev/$part" ]; then :; else echo "[FAIL] 缺少分区 /dev/$part"; ok=0; fi
+		if [ -b "/dev/$part" ]; then :; else echo "[FAIL] 缺少分区 /dev/$part"; PF_OK=0; fi
 	done
 	if [ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ]; then
 		p16_b=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
@@ -751,35 +774,13 @@ preflight_cmd() {
 		echo "result=fail"
 		return 1
 	fi
+	PF_BASE="$BASE"
 
-	pf_check_asset() {
-		pa_label="$1"; pa_asset="$2"
-		pa_url="$BASE/$pa_asset"
-		pa_m="$(github_url "$pa_url")"
-		if [ "$pa_m" != "$pa_url" ] && curl -fsSIL --connect-timeout 8 --max-time 25 "$pa_m" >/dev/null 2>&1; then
-			pa_len=$(get_content_length "$pa_m"); pa_sz=""
-			[ "${pa_len:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$pa_len")）"
-			echo "[OK] $pa_label：$pa_asset${pa_sz}（镜像可达）"
-			return 0
-		fi
-		if curl -fsSIL --connect-timeout 8 --max-time 25 "$pa_url" >/dev/null 2>&1; then
-			pa_len=$(get_content_length "$pa_url"); pa_sz=""
-			[ "${pa_len:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$pa_len")）"
-			if [ "$pa_m" != "$pa_url" ]; then echo "[WARN] $pa_label：镜像不可达，直连 GitHub 可达：$pa_asset${pa_sz}"; else echo "[OK] $pa_label：$pa_asset${pa_sz}"; fi
-			return 0
-		fi
-		echo "[FAIL] $pa_label：$pa_asset 无法访问（镜像与直连均失败）"
-		ok=0
-		return 1
-	}
-
-	pf_len_kernel=0
 	if [ "$MODE" = inextos ]; then
-		pf_check_asset "内核" "$KERNEL"
-		pf_check_asset "rootfs" "$ROOTFS"
-		pf_check_asset "安装脚本" "$SCRIPT"
-		pf_check_asset "SHA256 清单" "$SUMS"
-		# 试取安装脚本验证是否为 p29 布局（不落盘到 p28）
+		preflight_check_asset "内核" "$KERNEL"
+		preflight_check_asset "rootfs" "$ROOTFS"
+		preflight_check_asset "安装脚本" "$SCRIPT"
+		preflight_check_asset "SHA256 清单" "$SUMS"
 		pf_script=/tmp/fwinstaller-preflight-script.sh
 		if curl -fsSL --connect-timeout 8 --max-time 25 "$(github_url "$BASE/$SCRIPT")" -o "$pf_script" 2>/dev/null || \
 		   curl -fsSL --connect-timeout 8 --max-time 25 "$BASE/$SCRIPT" -o "$pf_script" 2>/dev/null; then
@@ -789,28 +790,29 @@ preflight_cmd() {
 				echo "[OK] 兼容性：install-to-emmc.sh 为 p16+p29 布局"
 			else
 				echo "[FAIL] 兼容性：install-to-emmc.sh 不是 p16+p29 布局（旧 Release）"
-				ok=0
+				PF_OK=0
 			fi
 		else
 			echo "[FAIL] 无法读取 install-to-emmc.sh 检查布局"
-			ok=0
+			PF_OK=0
 		fi
 		rm -f "$pf_script" 2>/dev/null || true
 		pf_kurl="$(github_url "$BASE/$KERNEL")"
 		pf_len_kernel=$(get_content_length "$pf_kurl"); [ "$pf_len_kernel" -gt 0 ] || pf_len_kernel=$(get_content_length "$BASE/$KERNEL")
 		if [ -b /dev/mmcblk0p16 ] && [ "${pf_len_kernel:-0}" -gt 0 ]; then
 			pf_p16=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
-			if [ "$pf_len_kernel" -le "$pf_p16" ]; then echo "[OK] 容量匹配：kernel $(human_bytes "$pf_len_kernel") ≤ p16 $(human_bytes "$pf_p16")"; else echo "[FAIL] kernel 超过 p16 容量"; ok=0; fi
+			if [ "$pf_len_kernel" -le "$pf_p16" ]; then echo "[OK] 容量匹配：kernel $(human_bytes "$pf_len_kernel") ≤ p16 $(human_bytes "$pf_p16")"; else echo "[FAIL] kernel 超过 p16 容量"; PF_OK=0; fi
 		fi
 	else
-		pf_check_asset "sysupgrade" "$SYSUM"
-		pf_check_asset "kmod 离线包" "$KMOD"
+		preflight_check_asset "sysupgrade" "$SYSUM"
+		preflight_check_asset "kmod 离线包" "$KMOD"
 	fi
-	echo "[INFO] eMMC 健康：$(emmc_health_info)"
-	if echo "$(emmc_health_info)" | grep -q 'dmesg_errors=0'; then :; else echo "[WARN] 检测到 eMMC/IO 相关 dmesg 报错，安装前请确认备份"; fi
-	if [ "$ok" = 1 ]; then echo "result=pass"; else echo "result=fail"; fi
+	pf_health=$(emmc_health_info)
+	echo "[INFO] eMMC 健康：$pf_health"
+	echo "$pf_health" | grep -q 'dmesg_errors=0' || echo "[WARN] 检测到 eMMC/IO 相关 dmesg 报错，安装前请确认备份"
+	if [ "$PF_OK" = 1 ]; then echo "result=pass"; else echo "result=fail"; fi
 	echo "release_tag=${TAG:-latest}"
-	[ "$ok" = 1 ]
+	[ "$PF_OK" = 1 ]
 }
 
 run_install() {
@@ -1100,8 +1102,7 @@ kernel_only() {
 	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p29 ] || fail "缺少 p16 或 p29"
 	resolve_target inextos-mainline "$ko_tag" || fail "$RESOLVE_ERR"
 	HIST_TAG="${TAG:-latest}"
-	MODTAR=$(inextos_module_asset "$TAG")
-	task_finish env_check 0 0 "目标 ${TAG:-latest}，模块包 $MODTAR"
+	task_finish env_check 0 0 "目标 ${TAG:-latest}，将按 sha256sums 确定模块包"
 
 	MNT=$(mount_p28_if_needed mmcblk0p28 2>/dev/null || true)
 	[ -n "$MNT" ] && HIST_FILE="$MNT/fwinstaller-history.log"
@@ -1115,15 +1116,19 @@ kernel_only() {
 	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
 	command -v xz >/dev/null 2>&1 || true
 
+	download_file "$SUMS" "$BASE/$SUMS" dl_sums
+	MODTAR=$(awk '$2 ~ /^inextos-modules-.*\.tar\.gz$/ { print $2; exit }' "$WORK/$SUMS")
+	[ -n "$MODTAR" ] || MODTAR=$(inextos_module_asset "$TAG")
+	[ -n "$MODTAR" ] || fail "无法确定 iNextOS 模块包名（sha256sums 与 Release API 均未提供）"
+	say "模块包: $MODTAR"
 	download_file "$KERNEL" "$BASE/$KERNEL" dl_kernel
 	download_file "$MODTAR" "$BASE/$MODTAR" dl_modules
-	download_file "$SUMS" "$BASE/$SUMS" dl_sums
 
 	set_state running "校验内核与模块包"
 	task_add verify "校验内核与模块" "核对 kernel 与 modules 的 SHA256"
 	for f in "$KERNEL" "$MODTAR"; do
 		expected=$(awk -v f="$f" '$2 == f { print $1; exit }' "$WORK/$SUMS")
-		[ -n "$expected" ] || { [ "$f" = "$MODTAR" ] && continue; fail "sha256sums.txt 缺少 $f"; }
+		[ -n "$expected" ] || fail "sha256sums.txt 缺少 $f"
 		actual=$(sha256sum "$WORK/$f" 2>/dev/null | awk '{ print $1 }') || fail "无法计算 $f SHA256"
 		[ "$actual" = "$expected" ] || fail "$f SHA256 校验失败"
 	done
