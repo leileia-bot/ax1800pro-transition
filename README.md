@@ -20,7 +20,6 @@
 | `build-gpt` | `.github/workflows/build-gpt.yml` | 手动 / `repartition/gpt/**`、`package/fwgpt/**` 变更 | `gpt-ax1800pro-*` | 校验 GPT 模板、编译 `fwgpt`、发布 GPT 模板与工具 |
 | `build-transition` | `.github/workflows/build.yml` | **每月 1 日北京时间 08:00** / 手动 / 非忽略改动 | `transition-ax1800pro-*` | 只构建过渡固件；内嵌当前仓库的 GPT 模板与 `fwgpt` 源码 |
 
-- **U-Boot 与 GPT 工作流都没有定时任务**，不参与每月 1 日的自动构建；过渡固件每月自动构建只重编过渡固件本身。
 - 每次构建后按发布家族分别保留最新一条 Release/Tag（过渡固件、U-Boot、GPT 三个家族互不影响）。
 
 ## 统一刷机流程
