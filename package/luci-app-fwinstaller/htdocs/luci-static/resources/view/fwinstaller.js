@@ -83,7 +83,7 @@ function layoutLabel(l, st) {
 	switch (l) {
 	case 'fnos-new': return 'fnOS：p27 15GiB 系统 + p28 212.48GiB 存储（已停止维护，请刷兼容 GPT 切换）';
 	case 'legacy':
-		return '兼容布局：p27 3.00GiB + p28 ' + ((st && st.p28_gib) ? st.p28_gib : '?') + 'GiB（iNextOS / IMWrt 共用）';
+		return '兼容布局：p27 3.00GiB + p28 ' + ((st && st.p28_gib) ? st.p28_gib : '?') + 'GiB（iNextOS / FNOS / IMWrt 共用）';
 	default: return '未识别的 GPT 布局';
 	}
 }
@@ -112,9 +112,9 @@ function fmtDuration(sec) {
 return view.extend({
 	render: function() {
 		var statusEl, stepEl, layoutEl, kernelEl, logEl, taskListEl, emptyEl, resultEl, logDetails;
-		var btnGpt, btnInx612Fw, btnInxMainlineFw, btnInx618Fw, btnImwrtYesFw, btnImwrtNoFw;
+		var btnGpt, btnInx612Fw, btnInxMainlineFw, btnInx618Fw, btnFnFw, btnImwrtYesFw, btnImwrtNoFw;
 		var btnReboot, btnBootA, btnBootB, btnPinA, btnPinB;
-		var tagInx612, tagInxMainline, tagInx618, tagImwrtYes, tagImwrtNo;
+		var tagInx612, tagInxMainline, tagInx618, tagFn, tagImwrtYes, tagImwrtNo;
 		var taskNodes = {}, currentJobKey = null;
 
 		function applyStatus(st) {
@@ -132,12 +132,14 @@ return view.extend({
 			if (tagInx612) tagInx612.textContent = st.inextos_612_tag || 'latest';
 			if (tagInxMainline) tagInxMainline.textContent = st.inextos_mainline_tag || 'latest';
 			if (tagInx618) tagInx618.textContent = st.inextos_618_tag || 'latest';
+			if (tagFn) tagFn.textContent = st.fnos_tag || '暂无可用 Release';
 			if (tagImwrtYes) tagImwrtYes.textContent = st.imwrt_yes_tag || '暂无可用 Release';
 			if (tagImwrtNo) tagImwrtNo.textContent = st.imwrt_no_tag || '暂无可用 Release';
 			if (btnGpt) btnGpt.disabled = busy;
 			if (btnInx612Fw) btnInx612Fw.disabled = busy || !ready;
 			if (btnInxMainlineFw) btnInxMainlineFw.disabled = busy || !ready || !st.inextos_mainline_tag;
 			if (btnInx618Fw) btnInx618Fw.disabled = busy || !ready;
+			if (btnFnFw) btnFnFw.disabled = busy || !ready || !st.fnos_tag;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = busy || !ready || !st.imwrt_yes_tag;
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = busy || !ready || !st.imwrt_no_tag;
 			[ btnReboot, btnBootA, btnBootB, btnPinA, btnPinB ].forEach(function(b) {
@@ -291,6 +293,7 @@ return view.extend({
 		function fwName(sys) {
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
 			if (sys === 'imwrt-no') return 'IMWrt WiFi-NO';
+			if (sys === 'fnos') return 'FNOS 主线测试版';
 			if (sys === 'inextos-mainline') return 'iNextOS mainline 主线测试版';
 			var is618 = sys.indexOf('-618') > 0;
 			return 'iNextOS' + (is618 ? ' 6.18 快照版' : ' 6.12 稳定版');
@@ -302,6 +305,8 @@ return view.extend({
 			var msg;
 			if (sys.indexOf('imwrt-') === 0) {
 				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p27 和 p28；下载 sysupgrade 与同批 kmod；把 kmod 解压到 /mnt/mmcblk0p27/（保留 packages/）；再通过 sysupgrade 刷入 p16 内核和 p18 rootfs，完成后自动重启。刷写期间请勿断电。';
+			} else if (sys === 'fnos') {
+				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p27 和 p28；下载 Release 并覆盖 p16 内核和 p28 rootfs；保留 p17 过渡内核，不会自动重启。FNOS 专用分区与数据盘布局后续再调整。刷写期间请勿断电，完成后手动重启。';
 			} else {
 				msg = '确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p27 和 p28；下载 Release 并覆盖 p16 内核和 p28 系统；不会修改 p18 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。';
 			}
@@ -373,6 +378,13 @@ return view.extend({
 				E('div', {}, [ b1 ])
 			].concat(rows));
 		}
+		function fnosCard(rows) {
+			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
+				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, 'FNOS 系列'),
+				E('div', { 'style': 'font-size:13px;color:#475569;margin-bottom:6px;line-height:1.55;' }, '与 iNextOS 共用上方 GPT：p27 3GiB 下载暂存区 + p28 剩余空间 rootfs。每次刷写先格式化 p27/p28；写入 p16 内核和 p28 rootfs，保留 p17 过渡内核，完成后自动切回槽 A，手动重启。FNOS 专用分区与数据盘布局后续再调整。'),
+				E('div', { 'style': 'font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:6px;padding:8px 10px;margin-bottom:4px;line-height:1.5;' }, '如尚未写入兼容 GPT，请先点上方 iNextOS 系列的「1. 刷入 GPT」并重启。')
+			].concat(rows));
+		}
 		function imwrtCard(rows) {
 			return E('div', { 'style': 'border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;' }, [
 				E('div', { 'style': 'font-size:16px;font-weight:600;margin-bottom:4px;' }, 'IMWrt 系列'),
@@ -398,7 +410,7 @@ return view.extend({
 			var root = E('div', { 'class': 'cbi-map' }, [
 				E('style', {}, TASK_CSS),
 				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
-				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p16 内核 + p18 rootfs。支持 iNextOS 6.12/6.18 与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 写入 p28，IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
+				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p18 rootfs。支持 iNextOS 6.12/6.18/主线测试版、FNOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p27=3GiB，p28=实际 eMMC 剩余空间，64/128/256G 自适应）。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本点「2. 刷入此版本」。每次安装都会先格式化 p27 和 p28；iNextOS 与 FNOS 写入 p16+p28（保留 p17），IMWrt 将 kmod 解压到 p27 后通过 sysupgrade 刷 p16+p18。'),
 				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
 					E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
 					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
@@ -419,6 +431,11 @@ return view.extend({
 							function(el) { tagInxMainline = el; }, function(el) { btnInxMainlineFw = el; })
 					]
 				),
+				fnosCard([
+					versionRow('fnos', 'FNOS 主线测试版', '主线测试', 'background:#fce7f3;color:#9d174d;',
+						'基于官方 FNOS ARM64 armsr 1.2.1011 rootfs 与主线 Linux 6.18.70，移植 RE-SS-01 DTS、网络与 WiFi 驱动；当前先按 p16 内核 + p28 rootfs 方式安装，FNOS 专用分区与数据盘布局后续再调整。',
+						function(el) { tagFn = el; }, function(el) { btnFnFw = el; })
+				]),
 				imwrtCard([
 					versionRow('imwrt-yes', 'IMWrt WiFi-YES', 'WiFi-YES', 'background:#dbeafe;color:#1e40af;',
 						'ImmortalWrt master 无 NSS 常规无线版；固件与同批 kmod 离线包一起发布，由过渡安装器自动解压到 p27/packages。',

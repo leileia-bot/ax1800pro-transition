@@ -1,10 +1,10 @@
 #!/bin/sh
-# AX1800 Pro 过渡固件：GPT 写入 + iNextOS/IMWrt 固件下载与刷写后台
+# AX1800 Pro 过渡固件：GPT 写入 + iNextOS/FNOS/IMWrt 固件下载与刷写后台
 # 两阶段流程：
 #   1) gpt inextos 按实际 eMMC 容量生成并写入兼容 GPT，手动重启后仍从 p16+p18 过渡固件启动
-#   2) start <inextos-612|inextos-mainline|inextos-618|imwrt-yes|imwrt-no> [tag]
+#   2) start <inextos-612|inextos-mainline|inextos-618|fnos|imwrt-yes|imwrt-no> [tag]
 #      校验 GPT 布局后先格式化 p27/p28，再下载并安装目标系统
-# iNextOS：p27=3GiB 下载区，p28=剩余空间 rootfs，写入 p16 内核和 p28 rootfs（不自动重启）
+# iNextOS / FNOS：p27=3GiB 下载区，p28=剩余空间 rootfs，写入 p16 内核和 p28 rootfs（保留 p17，不自动重启）
 # IMWrt：p27=3GiB kmod 源，p28=剩余空间数据盘，kmod 解压到 p27 根目录后由 sysupgrade 刷 p16+p18 并自动重启
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
 STATE=/tmp/fwinstaller.state
@@ -198,6 +198,7 @@ status_cmd() {
 	echo "inextos_612_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
 	echo "inextos_mainline_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS-mainline)"
 	echo "inextos_618_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS-edge)"
+	echo "fnos_tag=$(latest_tag leileia-bot/ax1800pro-FNOS-mainline)"
 	echo "imwrt_yes_tag=$(printf '%s\n' "$tags" | sed -n 's/^yes=//p')"
 	echo "imwrt_no_tag=$(printf '%s\n' "$tags" | sed -n 's/^no=//p')"
 }
@@ -380,6 +381,17 @@ run_install() {
 			if [ "$tag" = "latest" ]; then tag=""; fi
 			if [ -n "$tag" ]; then BASE="https://github.com/$REPO/releases/download/$tag"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
 			;;
+		fnos|fnos-mainline)
+			MODE=fnos
+			REPO=leileia-bot/ax1800pro-FNOS-mainline
+			SYSNAME="FNOS 主线测试版"
+			KERNEL=fnos-kernel.itb
+			ROOTFS=fnos-rootfs-ax1800pro.ext4.xz
+			SCRIPT=install-to-emmc.sh
+			SUMS=sha256sums.txt
+			if [ "$tag" = "latest" ]; then tag=""; fi
+			if [ -n "$tag" ]; then BASE="https://github.com/$REPO/releases/download/$tag"; else BASE="https://github.com/$REPO/releases/latest/download"; fi
+			;;
 		imwrt-yes|imwrt-no)
 			MODE=imwrt
 			case "$sys" in
@@ -403,7 +415,7 @@ run_install() {
 	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB）"
 
 	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
-	[ "$MODE" = inextos ] && { command -v xz >/dev/null 2>&1 || fail "缺少 xz"; }
+	case "$MODE" in inextos|fnos) command -v xz >/dev/null 2>&1 || fail "缺少 xz" ;; esac
 	[ "$MODE" = imwrt ] && { command -v unzip >/dev/null 2>&1 || fail "缺少 unzip"; }
 
 	P28_GIB=$(gib_from_sectors "$(p28_size)")
@@ -416,8 +428,8 @@ run_install() {
 	format_ext4_part mmcblk0p28 p28-data fmt_p28 || fail "格式化 p28 失败"
 	task_finish fmt_p28 0 0 "p28 已格式化为 ext4（${P28_GIB} GiB）"
 
-	if [ "$MODE" = inextos ]; then
-		set_state running "准备 iNextOS 下载工作区"
+	if [ "$MODE" = inextos ] || [ "$MODE" = fnos ]; then
+		set_state running "准备 $SYSNAME 下载工作区"
 		task_add work "准备下载工作区" "挂载 p27 并检查可用空间"
 		MNT=$(mount_partition mmcblk0p27 /mnt/p27 work) || fail "p27 无法挂载为下载区"
 		WORK="$MNT/fwinstaller-work"
@@ -451,7 +463,7 @@ run_install() {
 		task_finish verify 0 0 "3 个文件 SHA256 全部通过"
 
 		set_state running "刷写 p16 内核和 p28 系统（约数分钟，请勿断电）"
-		task_add flash "写入 iNextOS" "写 p16 内核与 p28 rootfs，保留 p17 过渡内核"
+		task_add flash "写入 $SYSNAME" "写 p16 内核与 p28 rootfs，保留 p17 过渡内核"
 		say "== 写内核到 p16（保留 p17）=="
 		if ! dd if="$WORK/$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
 			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
@@ -465,7 +477,7 @@ run_install() {
 		fi
 		sync
 		say "写入完成：p16 内核 + p28 rootfs（p17 未改动）"
-		task_finish flash 0 0 "iNextOS 已写入 p16/p28（p17 过渡内核保留）"
+		task_finish flash 0 0 "$SYSNAME 已写入 p16/p28（p17 过渡内核保留）"
 
 		task_add slot "切回启动槽 A" "把 bootconfig 的 firmware 槽位设为 0（p16）"
 		set_state running "切换下次启动到 p16"
@@ -486,8 +498,8 @@ run_install() {
 		sync
 		umount "$MNT" 2>/dev/null || true
 		task_finish cleanup 0 0 "已清理 p27 下载缓存并卸载 $MNT"
-		set_state done "iNextOS 安装完成并已切回槽 A，请手动重启进入 p16 新系统"
-		say "===== iNextOS 全部完成，启动槽已设为 A（p16），未自动重启 ====="
+		set_state done "$SYSNAME 安装完成并已切回槽 A，请手动重启进入 p16 新系统"
+		say "===== $SYSNAME 全部完成，启动槽已设为 A（p16），未自动重启 ====="
 		return 0
 	fi
 
@@ -597,8 +609,9 @@ case "$1" in
 			inextos|inextos-612) sys=inextos-612 ;;
 			inextos-618) sys=inextos-618 ;;
 			inextos-mainline) sys=inextos-mainline ;;
+			fnos|fnos-mainline) sys=fnos ;;
 			imwrt-yes|imwrt-no) sys="$2" ;;
-			*) echo "错误: 只支持 inextos-612、inextos-mainline、inextos-618、imwrt-yes、imwrt-no"; exit 2 ;;
+			*) echo "错误: 只支持 inextos-612、inextos-mainline、inextos-618、fnos、imwrt-yes、imwrt-no"; exit 2 ;;
 		esac
 		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$3" ;;
@@ -611,5 +624,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt inextos|start <inextos-612|inextos-mainline|inextos-618|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|tasks|log|gpt inextos|start <inextos-612|inextos-mainline|inextos-618|fnos|imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac
