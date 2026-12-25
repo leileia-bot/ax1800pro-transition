@@ -36,6 +36,10 @@ var TASK_CSS = [
 	'.fwi-track.is-indet .fwi-fill{width:100%!important;background:repeating-linear-gradient(45deg,rgba(45,212,191,.85) 0 10px,rgba(45,212,191,.28) 10px 20px);background-size:28px 28px;animation:fwi-slide 1s linear infinite;transition:none;}',
 	'@keyframes fwi-slide{from{background-position:0 0;}to{background-position:28px 0;}}',
 	'@keyframes fwi-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
+	'.rcf-loading-icon{animation:fwi-spin 1.2s linear infinite;font-size:15px;font-weight:700;}',
+	'.rcf-loading-msg{margin:0 0 11px;color:var(--bd-text,#e8f3f7);font-size:13px;font-weight:600;line-height:1.55;white-space:normal;}',
+	'.rcf-loading-track{margin:0 0 8px;}',
+	'.rcf-loading-elapsed{font-size:11.5px;color:var(--bd-muted,#7b98a8);font-variant-numeric:tabular-nums;line-height:1.5;white-space:normal;}',
 	'.fwi-meta{margin-top:6px;font-size:11.5px;color:var(--bd-text-2,#b3c8d3);font-variant-numeric:tabular-nums;line-height:1.45;word-break:break-word;font-family:var(--bd-mono,ui-monospace,monospace);}',
 	'.fwi-detail{margin-top:3px;font-size:11.5px;color:var(--bd-muted,#7b98a8);line-height:1.5;word-break:break-word;}',
 	'.is-failed .fwi-detail{color:var(--bd-danger,#fb7185);}',
@@ -191,6 +195,7 @@ return view.extend({
 		var currentJobKey = null;
 		var dockDismissed = false;
 		var preflightButtons = [];
+		var preflightBusy = false;
 
 		/* ------------------------------------------------------------ modal */
 		function confirmDialog(opts) {
@@ -228,6 +233,40 @@ return view.extend({
 		function alertDialog(title, message) {
 			return confirmDialog({ title: title || '提示', message: message || '', single: true, confirmLabel: '知道了' });
 		}
+		function loadingDialog(opts) {
+			opts = opts || {};
+			var startedAt = Date.now();
+			var finished = false;
+			var msgEl = E('div', { 'class': 'rcf-loading-msg' }, [ opts.message || '正在处理，请稍候…' ]);
+			var elapsedEl = E('div', { 'class': 'rcf-loading-elapsed' }, [ '已等待 0 秒' ]);
+			var track = E('div', { 'class': 'fwi-track is-indet rcf-loading-track', 'role': 'progressbar', 'aria-label': opts.title || '正在处理' }, [
+				E('div', { 'class': 'fwi-fill' })
+			]);
+			var scrim = E('div', { 'class': 'rcf-modal-scrim' });
+			var modal = E('div', { 'class': 'rcf-modal', 'role': 'dialog', 'aria-modal': 'true', 'aria-label': opts.title || '正在处理' }, [
+				E('div', { 'class': 'rcf-modal-head' }, [
+					E('div', { 'class': 'rcf-modal-icon rcf-loading-icon', 'aria-hidden': 'true' }, [ '↻' ]),
+					E('h3', {}, [ opts.title || '正在处理' ])
+				]),
+				E('div', { 'class': 'rcf-modal-body' }, [ msgEl, track, elapsedEl ])
+			]);
+			function tick() {
+				if (finished) return;
+				var sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+				elapsedEl.textContent = '已等待 ' + sec + ' 秒 · 预检完成后会自动弹出确认框';
+			}
+			function close() {
+				if (finished) return;
+				finished = true;
+				window.clearInterval(timer);
+				if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+			}
+			scrim.appendChild(modal);
+			document.body.appendChild(scrim);
+			var timer = window.setInterval(tick, 500);
+			tick();
+			return { close: close };
+		}
 
 		/* ------------------------------------------------------------ helpers */
 		function nodeText(tag, cls, text) {
@@ -250,7 +289,7 @@ return view.extend({
 			}
 			if (state === 'timeout') {
 				el.classList.add('is-error');
-				el.textContent = 'Git 当前固件：拉取超时（无法连接 GitHub，已尝试直连与镜像）';
+				el.textContent = 'Git 当前固件：拉取超时（GitHub 直连不可达，请检查网络或代理）';
 				return;
 			}
 			if (!tag) {
@@ -620,8 +659,22 @@ return view.extend({
 			});
 		}
 		function preflightOnly(sys, tag) {
+			if (preflightBusy) return;
+			preflightBusy = true;
+			if (stepEl) stepEl.textContent = '正在执行安装前预检…';
+			var loading = loadingDialog({
+				title: '正在执行安装前预检',
+				message: '正在连接 GitHub 检查 ' + fwName(sys) + ' 的最新 Release、GPT 布局与槽位容量…'
+			});
 			doPreflight(sys, tag).then(function(pf) {
+				loading.close();
+				preflightBusy = false;
 				alertDialog(pf.ok ? '安装前预检通过' : '安装前预检未通过', pf.out || (pf.ok ? '预检通过' : '预检失败'));
+			}).catch(function(e) {
+				loading.close();
+				preflightBusy = false;
+				alertDialog('预检调用失败', String((e && e.message) || e));
+				refresh();
 			});
 		}
 
@@ -649,8 +702,17 @@ return view.extend({
 			return sys;
 		}
 		function startFw(sys) {
+			if (preflightBusy) return;
+			preflightBusy = true;
 			var name = fwName(sys);
+			if (stepEl) stepEl.textContent = '正在执行安装前预检…';
+			var loading = loadingDialog({
+				title: '正在准备刷入 ' + name,
+				message: '第 1/2 步：正在连接 GitHub 检查最新 Release、GPT 布局与槽位容量…'
+			});
 			doPreflight(sys, '').then(function(pf) {
+				loading.close();
+				preflightBusy = false;
 				if (!pf.ok) {
 					alertDialog('预检未通过，已取消安装', pf.out || '请检查网络、GPT 布局与槽位容量后重试。');
 					refresh();
@@ -665,6 +727,11 @@ return view.extend({
 					msg = '版本：最新 Release\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
 				}
 				runCmd([ 'start', sys, '' ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
+			}).catch(function(e) {
+				loading.close();
+				preflightBusy = false;
+				alertDialog('预检调用失败', String((e && e.message) || e));
+				refresh();
 			});
 		}
 		function submitOpenwrtFlash(file) {
