@@ -1294,6 +1294,11 @@ html[data-bd-mode="light"] .rcf-metric { background: var(--bd-surface-2); }
 .rcf-git-info b { color: var(--bd-text); font-family: var(--bd-mono); font-weight: 600; }
 .rcf-git-info.is-missing { color: var(--bd-muted); }
 .rcf-git-info.is-error { color: var(--bd-danger); border-color: rgba(251, 113, 133, .35); }
+
+/* 系统 → 备份与更新：禁用标准固件更新入口 */
+.bd-flash-lock-notice { margin: 10px 0 0; padding: 14px 16px; border: 1px solid rgba(251, 191, 36, .34); border-radius: 12px; background: rgba(251, 191, 36, .08); color: var(--bd-text-2); font-size: 13px; line-height: 1.65; }
+.bd-flash-lock-notice p { margin: 0 0 10px; color: var(--bd-text); font-weight: 600; }
+.bd-flash-lock-notice a { display: inline-flex; align-items: center; text-decoration: none; }
 .rcf-tag-hint { margin: 0 0 4px; color: var(--bd-muted); font-size: 11.5px; line-height: 1.55; word-break: break-word; }
 .rcf-tag-hint b { color: var(--bd-text-2); font-family: var(--bd-mono); font-weight: 600; }
 .rcf-tag-hint.is-missing { color: var(--bd-warn, #fbbf24); }
@@ -1312,6 +1317,9 @@ html[data-bd-mode="light"] .rcf-metric { background: var(--bd-surface-2); }
 }
 .rcf-input:focus { border-color: var(--bd-accent); box-shadow: 0 0 0 3px var(--bd-accent-soft); outline: none; }
 .rcf-input-row .rcf-input { flex: 1 1 180px; width: auto; }
+.rcf-file { flex: 1 1 220px; min-height: 38px; padding: 6px 8px; border: 1px solid var(--bd-border); border-radius: 8px; background: var(--bd-bg-soft); color: var(--bd-text-2); font-family: var(--bd-font); font-size: 11.5px; line-height: 1.4; }
+.rcf-file::file-selector-button { margin-right: 8px; padding: 5px 10px; border: 1px solid var(--bd-border-strong); border-radius: 7px; background: var(--bd-surface-2); color: var(--bd-text); font-family: var(--bd-font); font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.rcf-file-hint { display: block; color: var(--bd-muted); font-size: 11.5px; line-height: 1.5; word-break: break-word; }
 .rcf-actions-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .rcf-actions-row .cbi-button { flex: 1 1 auto; }
 .rcf-actions-row .cbi-button.primary { flex: 1.4 1 auto; }

@@ -2,6 +2,7 @@
 'require view';
 'require fs';
 'require poll';
+'require ui';
 
 /*
  * AX1800 Pro transition firmware — Bootdeck installer view.
@@ -173,7 +174,7 @@ return view.extend({
 		var emptyEl, resultEl, taskListEl, preflightEl, logEl, logDetails, progressStatusEl;
 		var historyEl, backupsEl, btnReloadHist, btnRestoreInx, btnRestoreImwrt;
 		var mirrorInput, btnSaveMirror;
-		var openwrtPath, btnOpenwrt, btnOpenwrtLocal;
+		var openwrtFile, openwrtFileHint, btnOpenwrtUpload, openwrtUrl, btnOpenwrtUrl;
 		var btnInxMainlineFw, btnImwrtYesFw, btnImwrtNoFw;
 		var dock, dockIcon, dockTitle, dockPct, dockStep, dockBar, dockFill, dockViewBtn, dockCloseBtn;
 		var tabsEl, tabButtons = [], tabPanels = [];
@@ -400,8 +401,8 @@ return view.extend({
 			if (btnInxMainlineFw) btnInxMainlineFw.disabled = installDisabled;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = installDisabled;
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = installDisabled;
-			if (btnOpenwrt) btnOpenwrt.disabled = installDisabled;
-			if (btnOpenwrtLocal) btnOpenwrtLocal.disabled = installDisabled;
+			if (btnOpenwrtUpload) btnOpenwrtUpload.disabled = installDisabled;
+			if (btnOpenwrtUrl) btnOpenwrtUrl.disabled = installDisabled;
 			preflightButtons.forEach(function(b) { b.disabled = busy; });
 			if (btnBootA) btnBootA.disabled = busy || !slotOk.a;
 			if (btnPinA) btnPinA.disabled = busy || !slotOk.a;
@@ -666,16 +667,83 @@ return view.extend({
 				runCmd([ 'start', sys, '' ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
 			});
 		}
-	function startOpenwrt() {
-			var file = (openwrtPath && openwrtPath.value || '').trim();
-			if (!file) { alertDialog('缺少固件路径', '请填写固件文件在设备上的路径，例如 /mnt/mmcblk0p28/upload/sysupgrade.bin 或 factory.bin。'); return; }
-			runCmd([ 'start-openwrt', file ], {
-				title: '把固件写入槽 A 并重启？',
-				confirmLabel: '刷入槽 A',
-				danger: true,
-				message: '文件：' + file + '\n\n支持标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs）。固件会直接拆分/解包写入 p16 内核 + p18 rootfs，不改动 p17/p27 过渡固件与 p28 数据；p29 若尚未格式化会先创建 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载到 /mnt/mmcblk0p29。\n\n完成后自动切槽 A 并重启。刷写期间请勿断电。'
+		function submitOpenwrtFlash(file) {
+			if (stepEl) stepEl.textContent = '正在启动普通固件刷写任务…';
+			return fs.exec('/usr/sbin/fwinstaller', [ 'start-openwrt', file ]).then(function(r) {
+				if (r.code !== 0) {
+					alertDialog('刷写任务启动失败', (r.stderr || r.stdout || ('exit ' + r.code)).trim());
+					refresh();
+					return;
+				}
+				refresh();
+			}).catch(function(e) {
+				alertDialog('调用失败', String(e));
+				refresh();
 			});
 		}
+
+		function startOpenwrtUpload() {
+			var f = (openwrtFile && openwrtFile.files && openwrtFile.files[0]) || null;
+			if (!f) {
+				alertDialog('未选择固件', '请先选择一个普通 OpenWrt / ImmortalWrt 固件文件（sysupgrade tar 或 factory.bin）。');
+				return;
+			}
+			confirmDialog({
+				title: '上传并刷入槽 A？',
+				confirmLabel: '上传并刷入',
+				danger: true,
+				message: '文件：' + f.name + '（' + (f.size / 1048576).toFixed(1) + ' MiB）\n\n浏览器会先把固件上传到 p28/upload/openwrt-upload.bin，上传完成后立即拆分/解包并写入 p16 内核 + p18 rootfs，保留 p17/p27 过渡固件与 p28 数据；p29 若尚无文件系统会先创建 ext4 数据盘。完成后自动切槽 A 并重启，刷写期间请勿断电或锁屏。'
+			}).then(function(ok) {
+				if (!ok) return;
+				if (stepEl) stepEl.textContent = '正在准备 p28 上传目录…';
+				return fs.exec('/usr/sbin/fwinstaller', [ 'prepare-upload' ]).then(function(r) {
+					if (r.code !== 0) throw new Error((r.stderr || r.stdout || ('exit ' + r.code)).trim());
+					var dir = (r.stdout || '').trim().split(/\r?\n/).filter(function(x) { return x.length > 0; }).pop();
+					if (!dir) throw new Error('无法获取 p28 上传目录');
+					var dest = dir.replace(/\/+$/, '') + '/openwrt-upload.bin';
+					return ui.uploadFile(dest, null, '上传完成后将自动启动槽 A 刷写').then(function() {
+						return submitOpenwrtFlash(dest);
+					});
+				}).catch(function(e) {
+					alertDialog('上传失败', String((e && e.message) || e));
+					if (stepEl) stepEl.textContent = '';
+					refresh();
+				});
+			});
+		}
+
+		function startOpenwrtUrl() {
+			var url = (openwrtUrl && openwrtUrl.value || '').trim();
+			if (!url) {
+				alertDialog('缺少下载地址', '请输入普通 OpenWrt / ImmortalWrt 固件的 http:// 或 https:// 下载地址。');
+				return;
+			}
+			if (!/^https?:\/\//i.test(url)) {
+				alertDialog('地址格式错误', '下载地址必须以 http:// 或 https:// 开头。');
+				return;
+			}
+			confirmDialog({
+				title: '从网址下载并刷入槽 A？',
+				confirmLabel: '下载并刷入',
+				danger: true,
+				message: '地址：' + url + '\n\n后台会让路由器直接下载固件到 p28/upload/，下载完成后自动识别 sysupgrade tar 或 QCA factory.bin，拆分/解包写入 p16 内核 + p18 rootfs；保留 p17/p27 过渡固件与 p28 数据，p29 若尚无文件系统会先创建 ext4 数据盘。完成后自动切槽 A 并重启，刷写期间请勿断电。'
+			}).then(function(ok) {
+				if (!ok) return;
+				if (stepEl) stepEl.textContent = '正在启动固件下载与刷写任务…';
+				return fs.exec('/usr/sbin/fwinstaller', [ 'start-openwrt-url', url ]).then(function(r) {
+					if (r.code !== 0) {
+						alertDialog('启动下载任务失败', (r.stderr || r.stdout || ('exit ' + r.code)).trim());
+						refresh();
+						return;
+					}
+					refresh();
+				}).catch(function(e) {
+					alertDialog('调用失败', String(e));
+					refresh();
+				});
+			});
+		}
+
 		function startKernelOnly() {
 			runCmd([ 'start-kernel-only', '' ], {
 				title: '仅更新 iNextOS 内核与模块？',
@@ -951,15 +1019,26 @@ return view.extend({
 				extra: [ inxPartial ]
 			});
 
-			openwrtPath = E('input', {
-				'type': 'text',
-				'class': 'rcf-input',
-				'placeholder': '/mnt/mmcblk0p28/upload/sysupgrade.bin 或 factory.bin',
-				'autocomplete': 'off',
-				'aria-label': '本地 OpenWrt 或 ImmortalWrt 固件路径'
+			openwrtFile = E('input', {
+				'type': 'file',
+				'class': 'rcf-file',
+				'accept': '.bin,.tar,.gz,.img,application/octet-stream',
+				'aria-label': '选择普通 OpenWrt 或 ImmortalWrt 固件文件'
 			});
-			btnOpenwrt = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startOpenwrt }, [ '刷入槽 A 并重启' ]);
-			btnOpenwrtLocal = btnOpenwrt;
+			openwrtFileHint = nodeText('span', 'rcf-hint rcf-file-hint', '尚未选择文件；支持 sysupgrade tar 与 QCA factory.bin。');
+			openwrtFile.addEventListener('change', function() {
+				var f = openwrtFile.files && openwrtFile.files[0];
+				openwrtFileHint.textContent = f ? ('已选择：' + f.name + '（' + (f.size / 1048576).toFixed(1) + ' MiB）') : '尚未选择文件；支持 sysupgrade tar 与 QCA factory.bin。';
+			});
+			btnOpenwrtUpload = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startOpenwrtUpload }, [ '上传并刷入槽 A' ]);
+			openwrtUrl = E('input', {
+				'type': 'url',
+				'class': 'rcf-input',
+				'placeholder': 'https://example.com/immortalwrt-...-sysupgrade.bin 或 factory.bin',
+				'autocomplete': 'off',
+				'aria-label': '普通 OpenWrt 或 ImmortalWrt 固件下载网址'
+			});
+			btnOpenwrtUrl = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startOpenwrtUrl }, [ '下载并刷入槽 A' ]);
 			var owCard = osCard({
 				accent: 'amber',
 				mark: 'A',
@@ -967,23 +1046,28 @@ return view.extend({
 				badge: '写入槽 A',
 				badgeClass: 'amber',
 				subtitle: 'p16 内核 + p18 rootfs · 支持 factory.bin',
-				desc: '支持放在设备本地的标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY / ImmortalWrt 构建）。固件直接拆分/解包写入 p16 内核与 p18 rootfs，不依赖 sysupgrade 分区选择；保留 p17/p27 过渡固件与 p28 数据。p29 若尚无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载到 /mnt/mmcblk0p29。完成后自动切槽 A 并重启。',
+				desc: '支持标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY / ImmortalWrt 构建）。可以浏览器直接上传，也可以填写 http/https 网址让路由器拉取下载；固件会先存到 p28/upload/，再直接拆分/解包写入 p16 内核与 p18 rootfs，不依赖 sysupgrade 分区选择；保留 p17/p27 过渡固件与 p28 数据。p29 若尚无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载到 /mnt/mmcblk0p29。完成后自动切槽 A 并重启。',
 				controls: [
 					E('div', { 'class': 'rcf-actions-row' }, [
 						nodeText('span', 'rcf-chip plain', 'sysupgrade tar'),
 						nodeText('span', 'rcf-chip plain', 'factory.bin'),
+						nodeText('span', 'rcf-chip plain', '浏览器上传 / 网址下载'),
 						nodeText('span', 'rcf-chip plain', 'p29 自动准备')
 					]),
-					nodeText('label', 'rcf-field-label', '固件路径（可用 SSH / SCP 先放到 p28/upload/）'),
-					openwrtPath,
-					E('div', { 'class': 'rcf-actions-row' }, [ btnOpenwrt ])
+					nodeText('label', 'rcf-field-label', '上传本地固件（浏览器传到 p28/upload/openwrt-upload.bin）'),
+					E('div', { 'class': 'rcf-input-row' }, [ openwrtFile ]),
+					openwrtFileHint,
+					E('div', { 'class': 'rcf-actions-row' }, [ btnOpenwrtUpload ]),
+					nodeText('label', 'rcf-field-label', '从网址下载固件（路由器直接下载到 p28/upload/）'),
+					E('div', { 'class': 'rcf-input-row' }, [ openwrtUrl ]),
+					E('div', { 'class': 'rcf-actions-row' }, [ btnOpenwrtUrl ])
 				]
 			});
 
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS 与 IMWrt 均从 GitHub 最新 Release 拉取安装，下载支持重试、镜像前缀、断点续传与进度/ETA。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS 与 IMWrt 均从 GitHub 最新 Release 拉取安装，下载支持重试、镜像前缀、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
 				])
 			]);
 

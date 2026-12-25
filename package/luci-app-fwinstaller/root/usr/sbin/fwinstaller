@@ -1709,6 +1709,103 @@ kmod_only() {
 	say "===== IMWrt kmod 局部更新完成 ====="
 }
 
+prepare_upload_cmd() {
+	if job_busy; then echo "错误: 安装任务运行中，请稍后再上传"; return 1; fi
+	is_transition_root || { echo "错误: 当前不是从过渡固件启动，拒绝上传固件"; return 1; }
+	mnt=$(mount_partition mmcblk0p28 /mnt/mmcblk0p28 prepare_upload 2>/dev/null) || { echo "错误: p28 无法挂载，无法准备上传目录"; return 1; }
+	mkdir -p "$mnt/upload" || { echo "错误: 无法创建 $mnt/upload"; return 1; }
+	rm -f "$mnt/upload/openwrt-upload.bin" "$mnt/upload/openwrt-upload.bin.part" 2>/dev/null || true
+	printf '%s\n' "$mnt/upload"
+}
+
+download_openwrt_remote() {
+	do_url="$1"; do_dest="$2"; do_tid="$3"; do_part="$do_dest.part"
+	rm -f "$do_part" "$do_dest"
+	case "$do_url" in
+		http://*|https://*) ;;
+		*) task_set "$do_tid" failed -1 0 0 0 "无效的下载地址（仅支持 http:// 或 https://）"; return 2 ;;
+	esac
+	do_gh=0
+	case "$do_url" in https://github.com/*|http://github.com/*) do_gh=1 ;; esac
+	if [ "$do_gh" = 1 ]; then
+		if ! github_pick_url "$do_url"; then
+			task_set "$do_tid" failed -1 0 0 0 "连接 GitHub 超时（直连与镜像均失败）"
+			return 28
+		fi
+		do_remote="$PICK_URL"; do_total="$PICK_LEN"
+	else
+		do_remote="$do_url"; do_total=$(get_content_length "$do_url")
+	fi
+	case "${do_total:-0}" in ''|*[!0-9]*) do_total=0 ;; esac
+	task_set "$do_tid" running -1 0 "$do_total" 0 "连接下载地址…"
+	do_rc=0
+	if [ "$do_gh" = 1 ]; then
+		do_tried="$do_remote"
+		while :; do
+			curl_progress "$do_remote" "$do_part" "$do_tid" "$do_total"; do_rc=$?
+			[ "$do_rc" -eq 0 ] && break
+			do_next=""
+			for cand in $(url_candidates "$do_url" | awk '!seen[$0]++'); do
+				case " $do_tried " in *" $cand "*) continue ;; esac
+				clen=$(get_content_length "$cand")
+				case "${clen:-0}" in ''|*[!0-9]*) clen=0 ;; esac
+				if [ "$clen" -gt 0 ]; then do_next="$cand"; do_next_len="$clen"; break; fi
+			done
+			[ -n "$do_next" ] || break
+			do_tried="$do_tried $do_next"; do_remote="$do_next"; do_total="$do_next_len"
+			save_route_for "$do_remote" "$do_url"
+			rm -f "$do_part"
+			say "切换备用 GitHub 源重试: $do_remote"
+			task_set "$do_tid" running -1 0 "$do_total" 0 "当前源失败，切换备用 GitHub 源重试…"
+		done
+	else
+		curl_progress "$do_remote" "$do_part" "$do_tid" "$do_total"; do_rc=$?
+	fi
+	if [ "$do_rc" -ne 0 ]; then
+		cur=0; [ -f "$do_part" ] && cur=$(wc -c < "$do_part" 2>/dev/null || echo 0)
+		if [ "$do_rc" -eq 28 ]; then
+			task_set "$do_tid" failed -1 "$cur" "$do_total" 0 "下载超时（curl 退出码 28）"
+		else
+			task_set "$do_tid" failed -1 "$cur" "$do_total" 0 "下载失败（curl 退出码 $do_rc）"
+		fi
+		return "$do_rc"
+	fi
+	mv "$do_part" "$do_dest" || { task_set "$do_tid" failed -1 0 "$do_total" 0 "保存下载固件失败"; return 1; }
+	do_cur=$(wc -c < "$do_dest" 2>/dev/null || echo 0)
+	if [ "${do_cur:-0}" -le 0 ]; then
+		rm -f "$do_dest"
+		task_set "$do_tid" failed -1 0 "$do_total" 0 "下载的固件为空"
+		return 1
+	fi
+	[ "$do_total" -gt 0 ] || do_total="$do_cur"
+	task_finish "$do_tid" "$do_cur" "$do_total" "下载完成：$(basename "$do_dest")"
+	return 0
+}
+
+openwrt_url_job() {
+	ow_url="$1"
+	exec >>"$LOG" 2>&1
+	say "===== 下载并安装普通 OpenWrt/ImmortalWrt 固件：$ow_url ====="
+	HIST_FILE=""; HIST_MODE="openwrt-url"; HIST_TARGET="普通 OpenWrt/ImmortalWrt"; HIST_TAG="url"; HIST_DONE=0
+	is_transition_root || fail "当前不是从过渡固件启动，拒绝写入槽 A"
+	[ "$(detect_layout)" = legacy ] || fail "当前 GPT 不是兼容布局"
+	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ] && [ -b /dev/mmcblk0p29 ] || fail "缺少 p16、p18 或 p29"
+	task_add prepare_ow "准备下载目录" "挂载 p28 并创建 upload 目录"
+	mnt=$(mount_partition mmcblk0p28 /mnt/mmcblk0p28 prepare_ow) || fail "p28 无法挂载，无法下载固件"
+	mkdir -p "$mnt/upload" || fail "无法创建 $mnt/upload"
+	ow_dest="$mnt/upload/openwrt-$(date +%Y%m%d-%H%M%S).bin"
+	task_finish prepare_ow 0 0 "下载目录：$mnt/upload"
+	task_add dl_openwrt "下载普通固件" "准备连接下载地址"
+	set_state running "下载普通固件"
+	download_openwrt_remote "$ow_url" "$ow_dest" dl_openwrt; ow_rc=$?
+	if [ "$ow_rc" -ne 0 ]; then
+		if [ "$ow_rc" -eq 28 ]; then fail "下载普通固件超时（连接下载地址失败）"; fi
+		fail "下载普通固件失败（curl 退出码 $ow_rc）"
+	fi
+	say "普通固件已下载到 $ow_dest（$(wc -c < "$ow_dest" 2>/dev/null || echo 0) bytes）"
+	openwrt_install "$ow_dest"
+}
+
 squashfs_magic_at() {
 	f="$1"; off="$2"
 	[ $(( off % 65536 )) -eq 0 ] || return 1
@@ -1909,9 +2006,18 @@ case "$1" in
 		[ -n "$3" ] || { echo "错误: 缺少本地固件目录"; exit 2; }
 		if [ -n "$4" ] && [ "$4" != "latest" ]; then echo "$4" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$4" "$3" ;;
+	prepare-upload) prepare_upload_cmd || exit $? ;;
 	start-openwrt)
 		[ -n "$2" ] || { echo "用法: fwinstaller start-openwrt <sysupgrade.bin 路径>"; exit 2; }
 		start_job _openwrt "$2" "" "" ;;
+	start-openwrt-url)
+		[ -n "$2" ] || { echo "用法: fwinstaller start-openwrt-url <http(s):// 固件地址>"; exit 2; }
+		case "$2" in
+			http://*|https://*) ;;
+			*) echo "错误: 下载地址必须以 http:// 或 https:// 开头"; exit 2 ;;
+		esac
+		printf '%s\n' "$2" | grep -Eq '^[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || { echo "错误: 下载地址包含非法字符"; exit 2; }
+		start_job _openwrt_url "$2" "" "" ;;
 	start-kernel-only)
 		if [ -n "$2" ] && [ "$2" != "latest" ]; then echo "$2" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _kernel "$2" "" "" ;;
@@ -1923,6 +2029,7 @@ case "$1" in
 	_gpt) write_gpt "$2" ;;
 	_run) run_install "$2" "$3" "$4" ;;
 	_openwrt) openwrt_install "$2" ;;
+	_openwrt_url) openwrt_url_job "$2" ;;
 	_kernel) kernel_only "$2" ;;
 	_kmod) kmod_only "$2" "$3" ;;
 	reboot) manual_reboot || exit 1 ;;
@@ -1932,5 +2039,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|imwrt>|gpt inextos|start <sys> [tag]|start-local <sys> <dir> [tag]|start-openwrt <file>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|imwrt>|gpt inextos|start <sys> [tag]|start-local <sys> <dir> [tag]|prepare-upload|start-openwrt <file>|start-openwrt-url <url>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac

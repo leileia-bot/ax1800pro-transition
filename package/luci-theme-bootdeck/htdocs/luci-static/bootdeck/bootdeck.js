@@ -109,11 +109,80 @@
 		new MutationObserver(function () { rewriteLoading(view); }).observe(view, { childList: true, subtree: true, characterData: true });
 	}
 
+	function isFlashPage() {
+		var path = (window.location && window.location.pathname) || '';
+		return /\/admin\/system\/flash(?:\/|$)/.test(path);
+	}
+
+	function lockFlashSection(sec, title) {
+		if (!sec || sec.getAttribute('data-bd-flash-lock') === '1') return;
+		sec.setAttribute('data-bd-flash-lock', '1');
+		sec.textContent = '';
+		var h = document.createElement('h3');
+		h.textContent = title || '更新固件';
+		sec.appendChild(h);
+		var box = document.createElement('div');
+		box.className = 'bd-flash-lock-notice';
+		var msg = document.createElement('p');
+		msg.textContent = '已禁用标准固件更新入口。如要更新过渡固件请在 U-Boot 内更新，更新普通固件请在固件安装器内更新。';
+		box.appendChild(msg);
+		var path = (window.location && window.location.pathname) || '';
+		var idx = path.indexOf('/admin/system/flash');
+		var base = idx >= 0 ? path.slice(0, idx) : '';
+		var link = document.createElement('a');
+		link.className = 'btn cbi-button cbi-button-action important';
+		link.href = base + '/admin/services/fwinstaller';
+		link.textContent = '前往固件安装器';
+		box.appendChild(link);
+		sec.appendChild(box);
+	}
+
+	function guardFlashPage() {
+		if (!isFlashPage()) return;
+		var view = document.getElementById('view') || document.body;
+		if (!view || !view.querySelectorAll) return;
+		var heads = view.querySelectorAll('.cbi-section > h3');
+		Array.prototype.forEach.call(heads, function (h) {
+			var txt = (h.textContent || '').trim();
+			if (/^(更新固件|Flash new firmware image)$/i.test(txt)) {
+				var sec = h.parentElement;
+				if (sec && sec.classList && sec.classList.contains('cbi-section')) lockFlashSection(sec, txt);
+			}
+		});
+		var btns = view.querySelectorAll('button, input[type="button"], input[type="submit"]');
+		Array.prototype.forEach.call(btns, function (btn) {
+			var txt = (btn.textContent || btn.value || '').trim();
+			var ident = (btn.id || '') + ' ' + (btn.name || '') + ' ' + (btn.getAttribute('data-field') || '');
+			if (/刷写固件|Flash image/i.test(txt) || /sysupgrade/i.test(ident)) {
+				var sec = btn.closest ? btn.closest('.cbi-section') : null;
+				lockFlashSection(sec, '更新固件');
+			}
+		});
+	}
+
+	function bindFlashGuard() {
+		if (!isFlashPage()) return;
+		guardFlashPage();
+		if (!window.MutationObserver) return;
+		var view = document.getElementById('view') || document.body;
+		if (!view) return;
+		var pending = false;
+		new MutationObserver(function () {
+			if (pending) return;
+			pending = true;
+			(window.requestAnimationFrame || function (fn) { setTimeout(fn, 30); })(function () {
+				pending = false;
+				guardFlashPage();
+			});
+		}).observe(view, { childList: true, subtree: true });
+	}
+
 	function start() {
 		bindTheme();
 		bindDrawer();
 		bindBottomNav();
 		bindLoadingText();
+		bindFlashGuard();
 	}
 
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
