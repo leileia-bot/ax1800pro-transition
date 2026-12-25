@@ -233,8 +233,24 @@ return view.extend({
 			return E(tag, cls ? { 'class': cls } : {}, [ text == null ? '' : String(text) ]);
 		}
 		function setTagDefault(input, val) {
-			if (!input || input.dataset.edited === '1') return;
-			input.value = val || '';
+			if (!input) return;
+			/* 不把标签自动写进输入框，避免长串 ID 让人误以为必须填写；只作为最新版提示显示 */
+			if (val) {
+				input.placeholder = '留空 = 自动使用最新版';
+				if (input.__bdTagHint) {
+					input.__bdTagHint.classList.remove('is-missing');
+					input.__bdTagHint.textContent = '';
+					input.__bdTagHint.appendChild(document.createTextNode('已缓存最新 Release：'));
+					input.__bdTagHint.appendChild(E('b', {}, [ val ]));
+					input.__bdTagHint.appendChild(document.createTextNode(' · 留空会自动用最新版；要刷旧版时把对应标签整串填进上方输入框'));
+				}
+			} else {
+				input.placeholder = '留空 = 自动使用最新 Release';
+				if (input.__bdTagHint) {
+					input.__bdTagHint.classList.add('is-missing');
+					input.__bdTagHint.textContent = '尚未读到最新 Release 标签（点右上角「刷新」可重新拉取）；留空仍会自动使用最新版。';
+				}
+			}
 		}
 
 		function aggregatePct(tasks) {
@@ -797,10 +813,12 @@ return view.extend({
 			var tagInput = E('input', {
 				'type': 'text',
 				'class': 'rcf-input',
-				'placeholder': '留空 = 最新 Release，或填写指定 tag',
+				'placeholder': '留空 = 自动使用最新 Release',
 				'autocomplete': 'off',
-				'aria-label': cfg.title + ' Release 标签'
+				'aria-label': cfg.title + ' 版本标签（可留空）'
 			});
+			var tagHint = E('div', { 'class': 'rcf-tag-hint' }, [ '正在读取最新 Release 标签…' ]);
+			tagInput.__bdTagHint = tagHint;
 			tagInput.addEventListener('input', function() { tagInput.dataset.edited = '1'; });
 			cfg.tagSetter(tagInput);
 
@@ -829,8 +847,9 @@ return view.extend({
 			]);
 
 			return [
-				nodeText('label', 'rcf-field-label', 'Release 标签（留空 = latest，安装前会自动预检）'),
+				nodeText('label', 'rcf-field-label', '要安装哪个版本？（框内可留空）'),
 				tagInput,
+				tagHint,
 				E('div', { 'class': 'rcf-actions-row' }, [ preBtn, installBtn ]),
 				localDetails
 			];
