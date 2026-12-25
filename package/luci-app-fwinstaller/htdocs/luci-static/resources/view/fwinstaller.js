@@ -1269,17 +1269,10 @@ return view.extend({
 
 			mirrorInput = null;
 			btnSaveMirror = null;
-			var settingsCard = E('section', { 'class': 'rcf-card' }, [
-				E('div', { 'class': 'rcf-card-head' }, [
-					E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '下载连接' ]) ])
-				]),
-				nodeText('p', 'rcf-card-desc', '固定使用 GitHub 直连下载（https://github.com/...），不使用镜像前缀，也不会自动回退到公共镜像。')
-			]);
 
 			return E('div', { 'class': 'rcf-panel', 'data-panel': 'maint', hidden: true }, [
 				progressCard,
-				backupCard,
-				settingsCard
+				backupCard
 			]);
 		}
 
