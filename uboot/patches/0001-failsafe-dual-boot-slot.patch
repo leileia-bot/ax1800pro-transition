@@ -1,5 +1,5 @@
 diff --git a/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c b/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
-index 37c41468..0e096cdd 100644
+index 37c41468..ffc36925 100644
 --- a/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
 +++ b/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
 @@ -39,6 +39,7 @@
@@ -10,29 +10,175 @@ index 37c41468..0e096cdd 100644
  
  #ifdef IPQ_UBI_VOL_WRITE_SUPPORT
  static struct ubi_device *ubi;
-@@ -521,6 +522,20 @@ int smem_bootconfig_info(void)
+@@ -512,18 +513,45 @@ int mibib_ptable_init(unsigned int* addr)
+ }
+ #endif
+ 
++static int smem_bootconfig_is_usable(const qca_smem_bootconfig_info_t *info)
++{
++	int i;
++
++	if ((info->magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START &&
++	     info->magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START_TRYMODE) ||
++	    info->magic_end != _SMEM_DUAL_BOOTINFO_MAGIC_END)
++		return 0;
++	if (info->numaltpart == 0 || info->numaltpart > NUM_ALT_PARTITION)
++		return 0;
++	for (i = 0; i < info->numaltpart; i++) {
++		if (strncmp("rootfs", info->per_part_entry[i].name,
++			    ALT_PART_NAME_LENGTH) == 0)
++			return 1;
++	}
++	return 0;
++}
++
+ /*
+  * smem_bootconfig_info - retrieve bootconfig flags
+  */
+ int smem_bootconfig_info(void)
+ {
+-	unsigned ret;
++	int ret;
  
  	ret = smem_read_alloc_entry(SMEM_BOOT_DUALPARTINFO,
  			&qca_smem_bootconfig_info, sizeof(qca_smem_bootconfig_info_t));
-+	if ((ret != 0) ||
-+		((qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START) &&
-+		(qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START_TRYMODE))) {
+-	if ((ret != 0) ||
+-		((qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START) &&
+-		(qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START_TRYMODE)))
++	if (ret != 0 || !smem_bootconfig_is_usable(&qca_smem_bootconfig_info)) {
 +		bootconfig_info_t bootcfg;
 +
 +		memset(&bootcfg, 0, sizeof(bootcfg));
 +		bootcfg.part_name = BOOTCONFIG_PART_NAME;
 +		bootcfg.size = sizeof(struct bootconfig_info);
-+		if (read_bootconfig(&bootcfg, false, true) == 0) {
++		/* primary first, then 0:BOOTCONFIG1; restore primary if backup is valid */
++		if (read_bootconfig_and_write_back_if_needed(&bootcfg) == 0)
 +			memcpy(&qca_smem_bootconfig_info, &bootcfg.info,
 +			       sizeof(qca_smem_bootconfig_info));
-+			ret = 0;
-+		}
 +	}
- 	if ((ret != 0) ||
- 		((qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START) &&
- 		(qca_smem_bootconfig_info.magic_start != _SMEM_DUAL_BOOTINFO_MAGIC_START_TRYMODE)))
++	if (!smem_bootconfig_is_usable(&qca_smem_bootconfig_info))
+ 		return -ENOMSG;
+ 
+ 	return 0;
+diff --git a/u-boot-2016/board/qca/arm/common/cmd_bootqca.c b/u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+index b76fcb5e..5b2218b7 100644
+--- a/u-boot-2016/board/qca/arm/common/cmd_bootqca.c
++++ b/u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+@@ -244,28 +244,26 @@ static int set_fs_bootargs(int *fs_on_nand)
+ 
+ #ifdef CONFIG_QCA_MMC
+ 	} else if (sfi->flash_type == SMEM_BOOT_MMC_FLASH) {
++		const char *rootfs_name = "rootfs";
++
+ 		bootargs = boot_args;
+-		if (smem_bootconfig_info() == 0) {
+-			active_part = get_rootfs_active_partition();
+-			if (active_part) {
+-				strlcpy(bootargs, "rootfsname=rootfs_1 gpt", sizeof(boot_args));
+-				ret  = set_uuid_bootargs(bootargs, "rootfs_1", sizeof(boot_args), true);
+-			} else {
+-				strlcpy(bootargs, "rootfsname=rootfs gpt", sizeof(boot_args));
+-				bootargs = "rootfsname=rootfs gpt";
+-				ret  = set_uuid_bootargs(bootargs, "rootfs", sizeof(boot_args), true);
+-			}
+-		} else {
+-			strlcpy(bootargs, "rootfsname=rootfs gpt", sizeof(boot_args));
+-			ret  = set_uuid_bootargs(bootargs, "rootfs", sizeof(boot_args), true);
++		if (smem_bootconfig_info() == 0 && get_rootfs_active_partition())
++			rootfs_name = "rootfs_1";
++
++		ret = set_uuid_bootargs(bootargs, (char *)rootfs_name,
++					sizeof(boot_args), true);
++		if (!ret) {
++			if (strlcat(bootargs, " rootfsname=", sizeof(boot_args)) >= sizeof(boot_args) ||
++			    strlcat(bootargs, rootfs_name, sizeof(boot_args)) >= sizeof(boot_args))
++				return -EINVAL;
+ 		}
+ 
+ 		if (ret)
+ 			return ret;
+ 
+ 		*fs_on_nand = 0;
+-		if (getenv("fsbootargs") == NULL)
+-			setenv("fsbootargs", bootargs);
++		/* Always refresh: web failsafe can retry bootipq after switching slots */
++		setenv("fsbootargs", bootargs);
+ #endif
+ 	} else {
+ 		printf("bootipq: unsupported boot flash type\n");
+@@ -808,7 +806,7 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
+ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
+ {
+ 	int ret;
+-	char runcmd[256];
++	char runcmd[256] = {0};
+ 	char * const arg[1] = {runcmd};
+ #ifdef CONFIG_QCA_MMC
+ 	block_dev_desc_t *blk_dev;
+@@ -885,25 +883,24 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
+ 			printf("Using MMC device\n");
+ 		}
+ 		blk_dev = mmc_get_dev(host->dev_num);
+-		if (smem_bootconfig_info() == 0) {
++		if (!blk_dev) {
++			printf("bootipq: MMC device not available\n");
++			return CMD_RET_FAILURE;
++		}
++		active_part = 0;
++		if (smem_bootconfig_info() == 0)
+ 			active_part = get_rootfs_active_partition();
+-			if (active_part) {
+-				ret = get_partition_info_efi_by_name(blk_dev,
+-						"0:HLOS_1", &disk_info);
+-			} else {
+-				ret = get_partition_info_efi_by_name(blk_dev,
+-						"0:HLOS", &disk_info);
+-			}
+-		} else {
+-			ret = get_partition_info_efi_by_name(blk_dev,
+-						"0:HLOS", &disk_info);
++		ret = get_partition_info_efi_by_name(blk_dev,
++				active_part ? "0:HLOS_1" : "0:HLOS", &disk_info);
++		if (ret) {
++			printf("bootipq: kernel partition not found (%s)\n",
++			       active_part ? "0:HLOS_1" : "0:HLOS");
++			return CMD_RET_FAILURE;
+ 		}
+ 
+-		if (ret == 0) {
+-			snprintf(runcmd, sizeof(runcmd), "mmc read 0x%x 0x%x 0x%x",
+-				 CONFIG_SYS_LOAD_ADDR,
+-				 (uint)disk_info.start, (uint)disk_info.size);
+-		}
++		snprintf(runcmd, sizeof(runcmd), "mmc read 0x%x 0x%x 0x%x",
++			 CONFIG_SYS_LOAD_ADDR,
++			 (uint)disk_info.start, (uint)disk_info.size);
+ 
+ #endif   /* CONFIG_QCA_MMC   */
+ 	} else {
+@@ -911,6 +908,11 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
+ 		return -1;
+ 	}
+ 
++	if (runcmd[0] == '\0') {
++		printf("bootipq: no boot command constructed\n");
++		return CMD_RET_FAILURE;
++	}
++
+ 	if (run_command(runcmd, 0) != CMD_RET_SUCCESS) {
+ #ifdef CONFIG_QCA_MMC
+ 		mmc_initialize(gd->bd);
+@@ -1006,7 +1008,7 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
+ 		ret = do_boot_unsignedimg(cmdtp, flag, argc, argv);
+ 	}
+ 
+-	if (ret == CMD_RET_FAILURE) {
++	if (ret != CMD_RET_SUCCESS) {
+ #ifdef CONFIG_HTTPD
+ 	puts("bootipq failed, enter web failsafe mode\n");
+ 	run_command("httpd", 0);
 diff --git a/u-boot-2016/board/qca/arm/common/failsafe.c b/u-boot-2016/board/qca/arm/common/failsafe.c
-index 97e8cddc..41b5848d 100644
+index 97e8cddc..466cb9e6 100644
 --- a/u-boot-2016/board/qca/arm/common/failsafe.c
 +++ b/u-boot-2016/board/qca/arm/common/failsafe.c
 @@ -76,6 +76,20 @@ static struct jdc_fw_entry {
@@ -372,9 +518,19 @@ index 97e8cddc..41b5848d 100644
  
  	return failsafe_run_command_list();
  }
+@@ -734,7 +928,8 @@ static int failsafe_write_uboot(ulong data_addr, ulong data_size)
+ 
+ 	ADD_CMD_TO_LIST("flash 0:APPSBL 0x%lx 0x%lx", data_addr, data_size);
+ 
+-	if (!part_exists("0:APPSBL_1", 0))
++	/* 0:APPSBL_1 may be selected by SBL; keep both copies on the same image */
++	if (part_exists("0:APPSBL_1", 0) == RET_SUCCESS)
+ 		ADD_CMD_TO_LIST("flash 0:APPSBL_1 0x%lx 0x%lx", data_addr, data_size);
+ 
+ 	return failsafe_run_command_list();
 diff --git a/u-boot-2016/failsafe/fsdata/bootslot.js b/u-boot-2016/failsafe/fsdata/bootslot.js
 new file mode 100644
-index 00000000..69276984
+index 00000000..62ae32aa
 --- /dev/null
 +++ b/u-boot-2016/failsafe/fsdata/bootslot.js
 @@ -0,0 +1,176 @@

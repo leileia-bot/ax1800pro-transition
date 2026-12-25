@@ -313,15 +313,49 @@ static int bootconfig_valid(const unsigned char *buf)
 
 	return (magic == BOOTCONFIG_MAGIC_START || magic == BOOTCONFIG_MAGIC_START_TRYMODE) &&
 	       rd32(buf + BOOTCONFIG_END_OFFSET) == BOOTCONFIG_MAGIC_END &&
-	       num <= BOOTCONFIG_ENTRY_MAX;
+	       num > 0 && num <= BOOTCONFIG_ENTRY_MAX;
+}
+
+static void bootconfig_init_default(unsigned char *buf)
+{
+	memset(buf, 0, BOOTCONFIG_PART_SIZE);
+	wr32(buf, BOOTCONFIG_MAGIC_START);
+	wr32(buf + BOOTCONFIG_END_OFFSET, BOOTCONFIG_MAGIC_END);
+}
+
+static int bootconfig_add_or_set(unsigned char *buf, const char *name,
+				 uint32_t value, int *added)
+{
+	uint32_t num = rd32(buf + 8);
+	uint32_t i;
+
+	for (i = 0; i < num && i < BOOTCONFIG_ENTRY_MAX; i++) {
+		unsigned char *ent = buf + BOOTCONFIG_ENTRIES_OFFSET + i * BOOTCONFIG_ENTRY_SIZE;
+
+		if (strncmp((const char *)ent, name, 16) == 0) {
+			wr32(ent + 16, value);
+			return 0;
+		}
+	}
+	if (num >= BOOTCONFIG_ENTRY_MAX)
+		return -1;
+	memset(buf + BOOTCONFIG_ENTRIES_OFFSET +
+	       num * BOOTCONFIG_ENTRY_SIZE, 0, BOOTCONFIG_ENTRY_SIZE);
+	strncpy((char *)buf + BOOTCONFIG_ENTRIES_OFFSET +
+		num * BOOTCONFIG_ENTRY_SIZE, name, 15);
+	wr32(buf + BOOTCONFIG_ENTRIES_OFFSET +
+	     num * BOOTCONFIG_ENTRY_SIZE + 16, value);
+	wr32(buf + 8, num + 1);
+	(*added)++;
+	return 0;
 }
 
 static int bootslot(const char *slot_arg, const char *main_dev, const char *backup_dev)
 {
 	static const char *fw_parts[] = { "0:HLOS", "rootfs", "0:WIFIFW" };
 	unsigned char buf[BOOTCONFIG_PART_SIZE];
-	uint32_t value, num, i, j;
-	int matched = 0, rootfs = 0;
+	uint32_t value;
+	int added = 0;
 	char *endp;
 
 	errno = 0;
@@ -331,35 +365,26 @@ static int bootslot(const char *slot_arg, const char *main_dev, const char *back
 		return 2;
 	}
 
-	if (read_partition(main_dev, buf, sizeof(buf)) != 0) {
-		fprintf(stderr, "fwgpt: trying backup %s\n", backup_dev);
-		if (read_partition(backup_dev, buf, sizeof(buf)) != 0)
-			return 1;
-	}
-	if (!bootconfig_valid(buf)) {
-		fprintf(stderr, "fwgpt: invalid bootconfig in %s\n", main_dev);
-		if (read_partition(backup_dev, buf, sizeof(buf)) != 0 || !bootconfig_valid(buf)) {
-			fprintf(stderr, "fwgpt: invalid bootconfig in backup %s\n", backup_dev);
-			return 1;
+	if (read_partition(main_dev, buf, sizeof(buf)) != 0 ||
+	    !bootconfig_valid(buf)) {
+		fprintf(stderr, "fwgpt: invalid bootconfig in %s, trying backup %s\n",
+			main_dev, backup_dev);
+		if (read_partition(backup_dev, buf, sizeof(buf)) != 0 ||
+		    !bootconfig_valid(buf)) {
+			fprintf(stderr, "fwgpt: backup bootconfig invalid, initializing defaults\n");
+			bootconfig_init_default(buf);
 		}
 	}
 
-	num = rd32(buf + 8);
-	for (i = 0; i < num; i++) {
-		unsigned char *ent = buf + BOOTCONFIG_ENTRIES_OFFSET + i * BOOTCONFIG_ENTRY_SIZE;
-		for (j = 0; j < sizeof(fw_parts) / sizeof(fw_parts[0]); j++) {
-			if (strncmp((const char *)ent, fw_parts[j], 16) == 0) {
-				if (rd32(ent + 16) != value)
-					wr32(ent + 16, value);
-				if (j == 1)
-					rootfs = 1;
-				matched++;
-				break;
-			}
+	for (uint32_t j = 0; j < sizeof(fw_parts) / sizeof(fw_parts[0]); j++) {
+		if (bootconfig_add_or_set(buf, fw_parts[j], value, &added) != 0) {
+			fprintf(stderr, "fwgpt: bootconfig is full, cannot add %s\n",
+				fw_parts[j]);
+			return 1;
 		}
 	}
-	if (!rootfs || !matched) {
-		fprintf(stderr, "fwgpt: rootfs entry not found in bootconfig (matched=%d)\n", matched);
+	if (!bootconfig_valid(buf)) {
+		fprintf(stderr, "fwgpt: bootconfig verification failed\n");
 		return 1;
 	}
 
@@ -367,8 +392,8 @@ static int bootslot(const char *slot_arg, const char *main_dev, const char *back
 	    write_partition(backup_dev, buf, sizeof(buf)) != 0)
 		return 1;
 
-	printf("bootslot=%u matched=%d main=%s backup=%s\n",
-	       value, matched, main_dev, backup_dev);
+	printf("bootslot=%u matched=3 added=%d main=%s backup=%s\n",
+	       value, added, main_dev, backup_dev);
 	return 0;
 }
 

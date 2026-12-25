@@ -58,6 +58,10 @@ jobs:
           grep -q 'failsafe_target_slot' u-boot-2016/board/qca/arm/common/failsafe.c
           grep -q 'failsafe_target_slot' u-boot-2016/failsafe/modules/upgrade.c
           grep -q '/bootslot' u-boot-2016/failsafe/modules/misc.c
+          grep -q 'part_exists("0:APPSBL_1", 0) == RET_SUCCESS' u-boot-2016/board/qca/arm/common/failsafe.c
+          ! grep -q 'bootargs = "rootfsname=rootfs gpt"' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+          grep -q 'if (ret != CMD_RET_SUCCESS)' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+          grep -q 'read_bootconfig_and_write_back_if_needed' u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
           test -f u-boot-2016/failsafe/fsdata/bootslot.js
           node --check u-boot-2016/failsafe/fsdata/bootslot.js
           echo "U-Boot base: ${UBOOT_COMMIT}"
@@ -88,6 +92,9 @@ jobs:
           grep -aq '0:HLOS_1' "$BIN" || { echo "ERROR: slot B HLOS partition string missing"; exit 1; }
           grep -aq 'GPT: adapted to eMMC' "$BIN" || { echo "ERROR: GPT capacity adaptation log missing"; exit 1; }
           grep -aq 'invalid_gpt' "$BIN" || { echo "ERROR: invalid GPT error handler missing"; exit 1; }
+          grep -aq 'flash 0:APPSBL_1' "$BIN" || { echo "ERROR: dual APPSBL update missing"; exit 1; }
+          grep -aq 'bootipq: kernel partition not found' "$BIN" || { echo "ERROR: bootipq partition error path missing"; exit 1; }
+          grep -aq 'rootfsname=' "$BIN" || { echo "ERROR: rootfsname bootarg missing"; exit 1; }
           echo "BIN_PATH=$BIN" >> "$GITHUB_ENV"
           echo "ORIG_SIZE=$ORIG" >> "$GITHUB_ENV"
 
@@ -141,8 +148,9 @@ jobs:
             1) 显示当前启动槽，可切换槽 A（p16）/ 槽 B（p17）；
             2) 固件刷写页可选目标槽：槽 A 写 \`0:HLOS\`+\`rootfs\` 并 \`bootconfig set firmware 0\`；槽 B 写 \`0:HLOS_1\`+\`rootfs_1\` 并 \`bootconfig set firmware 1\`；
             3) 槽 A（p16+p18）给普通固件 / IMWrt，槽 B（p17+p27）专供过渡固件；页面已加用途说明。槽 B 自动拒绝 JDCloud 官方多分区固件，普通固件请选槽 A；
-            4) BOOTCONFIG 损坏/缺失或缺条目时，切槽和刷写固件会自动初始化并同步主/备 bootconfig；bootipq 在 SMEM 无效时回退读取 eMMC BOOTCONFIG；
-            5) GPT 上传自动按本机 eMMC 实际容量适配：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA，同步修正保护性 MBR，并同时写入主 GPT（LBA0–33）与盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
+            4) BOOTCONFIG 损坏/缺失或缺条目时，切槽和刷写固件会自动初始化并同步主/备 bootconfig；bootipq 在 SMEM 无效时回退读取 eMMC 主/备 BOOTCONFIG（主损坏自动从备恢复）；分区缺失、rootfs 解析失败或内核无效等任意启动错误统一进入 Web failsafe；
+            5) 刷 U-Boot 同时更新 APPSBL 与 APPSBL_1（SBL 任选其一启动都运行新代码）；修复槽 A bootargs 写只读字符串越界，并保证传入 rootfsname + root=PARTUUID；
+            6) GPT 上传自动按本机 eMMC 实际容量适配：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA，同步修正保护性 MBR，并同时写入主 GPT（LBA0–33）与盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
           - 体积：\`${ORIG_SIZE}\` 字节（未填充），槽位 \`655360\` 字节（640KiB），余量 \`$((655360 - ORIG_SIZE))\` 字节。
           - 注意：上传的 GPT 必须是 p29 位于分区表第 29 项（索引 28）的 ax1800pro-transition 布局模板；U-Boot 会按实际 eMMC 容量重新计算 p29 结束扇区并补齐主/备 GPT，不再需要按容量预先准备不同文件。
           - 槽位：槽 A = \`0:HLOS\`（p16）+ \`rootfs\`（p18，普通固件/IMWrt）；槽 B = \`0:HLOS_1\`（p17）+ \`rootfs_1\`（p27，过渡固件）。

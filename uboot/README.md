@@ -23,7 +23,15 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 - 刷写目标槽用途：**槽 A（p16+p18）给普通固件 / IMWrt；槽 B（p17+p27）只给过渡固件**。普通固件请选槽 A；目前槽 B 仅拒绝 JDCloud 官方多分区固件（`FW_TYPE_JDCLOUD`），普通 FIT/Sysupgrade 固件误选槽 B 仍会写入 p17+p27 并覆盖过渡固件，页面已加说明提示。
 - 上传 GPT 时自动按本机 eMMC 实际容量适配过渡 GPT 模板：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA（N-34），同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
 - 首页（sysinfo）也显示当前槽与切换按钮。
-- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 502KiB（640KiB 槽）。
+- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 533KiB（640KiB 槽）。
+
+## 启动链核对与兜底
+
+- `bootipq` 在分区缺失、`rootfs`/`rootfs_1` 解析失败、内核读取失败或 FIT/legacy 格式无效等任意非零返回时，都会进入 Web failsafe，不再停在命令行。
+- 刷入 U-Boot 时同时写 `0:APPSBL` 与 `0:APPSBL_1`（若 GPT 存在），避免 SBL 选择备用副本时仍运行旧 U-Boot。
+- SMEM 无有效 bootconfig 时，`bootipq` 从 eMMC 读取主 `0:BOOTCONFIG`，失败再读备 `0:BOOTCONFIG1` 并回写修复主分区；要求存在 `rootfs` 条目。
+- U-Boot 与 `fwgpt bootslot` 都会在 bootconfig 缺失条目时补齐 `0:HLOS`/`rootfs`/`0:WIFIFW`；`fwgpt` 在主备均损坏时初始化默认表，保证切槽仍可完成。
+- 槽 A 的 bootargs 修复了写入只读字符串的越界问题；每个槽都会生成 `root=PARTUUID=<uuid> gpt rootfsname=rootfs[_1]`，且每次 `bootipq` 强制刷新 `fsbootargs`。
 
 ## 启动槽与 GPT 对应关系
 
