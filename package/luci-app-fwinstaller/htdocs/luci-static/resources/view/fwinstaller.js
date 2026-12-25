@@ -175,7 +175,6 @@ return view.extend({
 		var mirrorInput, btnSaveMirror;
 		var openwrtPath, btnOpenwrt, btnOpenwrtLocal;
 		var btnInxMainlineFw, btnImwrtYesFw, btnImwrtNoFw;
-		var tagInxMainline, tagImwrtYes, tagImwrtNo;
 		var dock, dockIcon, dockTitle, dockPct, dockStep, dockBar, dockFill, dockViewBtn, dockCloseBtn;
 		var tabsEl, tabButtons = [], tabPanels = [];
 
@@ -232,27 +231,6 @@ return view.extend({
 		function nodeText(tag, cls, text) {
 			return E(tag, cls ? { 'class': cls } : {}, [ text == null ? '' : String(text) ]);
 		}
-		function setTagDefault(input, val) {
-			if (!input) return;
-			/* 不把标签自动写进输入框，避免长串 ID 让人误以为必须填写；只作为最新版提示显示 */
-			if (val) {
-				input.placeholder = '留空 = 自动使用最新版';
-				if (input.__bdTagHint) {
-					input.__bdTagHint.classList.remove('is-missing');
-					input.__bdTagHint.textContent = '';
-					input.__bdTagHint.appendChild(document.createTextNode('已缓存最新 Release：'));
-					input.__bdTagHint.appendChild(E('b', {}, [ val ]));
-					input.__bdTagHint.appendChild(document.createTextNode(' · 留空会自动用最新版；要刷旧版时把对应标签整串填进上方输入框'));
-				}
-			} else {
-				input.placeholder = '留空 = 自动使用最新 Release';
-				if (input.__bdTagHint) {
-					input.__bdTagHint.classList.add('is-missing');
-					input.__bdTagHint.textContent = '尚未读到最新 Release 标签（点右上角「刷新」可重新拉取）；留空仍会自动使用最新版。';
-				}
-			}
-		}
-
 		function aggregatePct(tasks) {
 			if (!tasks || !tasks.length) return -1;
 			var values = [];
@@ -375,9 +353,6 @@ return view.extend({
 			});
 
 			/* inputs */
-			setTagDefault(tagInxMainline, st.inextos_mainline_tag || '');
-			setTagDefault(tagImwrtYes, st.imwrt_yes_tag || '');
-			setTagDefault(tagImwrtNo, st.imwrt_no_tag || '');
 			if (mirrorInput && mirrorInput.dataset.edited !== '1' && st.mirror !== undefined) mirrorInput.value = st.mirror || '';
 
 			/* buttons */
@@ -570,7 +545,7 @@ return view.extend({
 
 		function refreshTags() {
 			if (btnRefreshTags) btnRefreshTags.disabled = true;
-			if (stepEl) stepEl.textContent = '正在重新拉取 Release 标签…';
+			if (stepEl) stepEl.textContent = '正在刷新版本缓存…';
 			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function(r) {
 				if (r.code !== 0) alertDialog('清空缓存失败', r.stderr || r.stdout || ('exit ' + r.code));
 				return refresh();
@@ -628,10 +603,9 @@ return view.extend({
 			if (sys === 'inextos-mainline' || sys.indexOf('inextos') === 0) return 'iNextOS 主线测试版';
 			return sys;
 		}
-		function startFw(sys, tag) {
+		function startFw(sys) {
 			var name = fwName(sys);
-			var ver = tag || '';
-			doPreflight(sys, ver).then(function(pf) {
+			doPreflight(sys, '').then(function(pf) {
 				if (!pf.ok) {
 					alertDialog('预检未通过，已取消安装', pf.out || '请检查网络、GPT 布局与槽位容量后重试。');
 					refresh();
@@ -640,22 +614,22 @@ return view.extend({
 				var msg, title;
 				if (sys.indexOf('imwrt-') === 0) {
 					title = '刷入 ' + name + '？';
-					msg = '版本：' + (ver || '最新 Release') + '\n\n将先尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
+					msg = '版本：最新 Release\n\n将先尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
 				} else {
 					title = '刷入 ' + name + '？';
-					msg = '版本：' + (ver || '最新 Release') + '\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
+					msg = '版本：最新 Release\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
 				}
-				runCmd([ 'start', sys, ver ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
+				runCmd([ 'start', sys, '' ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
 			});
 		}
-		function startLocal(sys, dir, tag) {
+		function startLocal(sys, dir) {
 			dir = (dir || '').trim();
 			if (!dir) { alertDialog('缺少本地目录', '请填写本地固件目录路径（需要先把文件放到 p28 并挂载到 /mnt/mmcblk0p28）。'); return; }
-			runCmd([ 'start-local', sys, dir, tag || '' ], {
+			runCmd([ 'start-local', sys, dir, '' ], {
 				title: '从本地目录安装 ' + fwName(sys) + '？',
 				confirmLabel: '开始本地安装',
 				danger: true,
-				message: '目录：' + dir + '\n标签（记录/校验）：' + (tag || 'latest') + '\n\n本地模式不会格式化 p28，只处理目标系统分区。请确认目录中文件完整且与 Release 命名一致（iNextOS 需要 kernel、rootfs、install-to-emmc.sh、sha256sums.txt；IMWrt 需要 sysupgrade.bin 与 kmod-<tag>.zip）。刷写期间请勿断电。'
+				message: '目录：' + dir + '\n\n本地模式不会格式化 p28，只处理目标系统分区。请确认目录中文件完整且与 Release 命名一致（iNextOS 需要 kernel、rootfs、install-to-emmc.sh、sha256sums.txt；IMWrt 需要 sysupgrade.bin 与同批 kmod 离线包）。刷写期间请勿断电。'
 			});
 		}
 		function startOpenwrt() {
@@ -669,20 +643,17 @@ return view.extend({
 			});
 		}
 		function startKernelOnly() {
-			var tag = (tagInxMainline && tagInxMainline.value || '').trim();
-			runCmd([ 'start-kernel-only', tag ], {
+			runCmd([ 'start-kernel-only', '' ], {
 				title: '仅更新 iNextOS 内核与模块？',
 				confirmLabel: '更新内核',
-				message: '只更新 p16 内核和 p29 中的 lib/modules/，不格式化 p28/p29，不改 /etc 与其他文件。完成后切回槽 A，需要手动重启。\n\n请确认当前 iNextOS 根文件系统版本与目标 Release 匹配，避免内核与模块版本不一致。标签：' + (tag || 'latest')
+				message: '只更新 p16 内核和 p29 中的 lib/modules/，不格式化 p28/p29，不改 /etc 与其他文件。完成后切回槽 A，需要手动重启。\n\n将使用最新 Release；请确认当前 iNextOS 根文件系统版本与目标 Release 匹配，避免内核与模块版本不一致。'
 			});
 		}
 		function startKmodOnly(sys) {
-			var tagInput = (sys === 'imwrt-yes') ? tagImwrtYes : tagImwrtNo;
-			var tag = (tagInput && tagInput.value || '').trim();
-			runCmd([ 'start-kmod-only', sys, tag ], {
+			runCmd([ 'start-kmod-only', sys, '' ], {
 				title: '仅更新 ' + fwName(sys) + ' 的 p28 kmod 离线源？',
 				confirmLabel: '更新 kmod',
-				message: '只清空并重新解压 p28/packages/，不改 p16/p18/p27/p29，也不会重启。请确认当前 IMWrt 的版本与离线源内核/模块一致。标签：' + (tag || 'latest')
+				message: '只清空并重新解压 p28/packages/，不改 p16/p18/p27/p29，也不会重启。将使用最新 Release；请确认当前 IMWrt 的版本与离线源内核/模块一致。'
 			});
 		}
 		function runAction(args, confirmOpts, rebooting, okMsg) {
@@ -810,21 +781,9 @@ return view.extend({
 		}
 
 		function versionControls(cfg) {
-			var tagInput = E('input', {
-				'type': 'text',
-				'class': 'rcf-input',
-				'placeholder': '留空 = 自动使用最新 Release',
-				'autocomplete': 'off',
-				'aria-label': cfg.title + ' 版本标签（可留空）'
-			});
-			var tagHint = E('div', { 'class': 'rcf-tag-hint' }, [ '正在读取最新 Release 标签…' ]);
-			tagInput.__bdTagHint = tagHint;
-			tagInput.addEventListener('input', function() { tagInput.dataset.edited = '1'; });
-			cfg.tagSetter(tagInput);
-
-			var preBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': function() { preflightOnly(cfg.sys, (tagInput.value || '').trim()); } }, [ '预检' ]);
+			var preBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': function() { preflightOnly(cfg.sys, ''); } }, [ '预检' ]);
 			preflightButtons.push(preBtn);
-			var installBtn = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': function() { startFw(cfg.sys, (tagInput.value || '').trim()); } }, [ cfg.installLabel || '刷入此版本' ]);
+			var installBtn = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': function() { startFw(cfg.sys); } }, [ cfg.installLabel || '刷入此版本' ]);
 			cfg.btnSetter(installBtn);
 
 			var localInput = E('input', {
@@ -834,7 +793,7 @@ return view.extend({
 				'autocomplete': 'off',
 				'aria-label': cfg.title + ' 本地固件目录'
 			});
-			var localBtn = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { startLocal(cfg.sys, localInput.value, (tagInput.value || '').trim()); } }, [ '本地目录安装' ]);
+			var localBtn = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { startLocal(cfg.sys, localInput.value); } }, [ '本地目录安装' ]);
 			localButtons.push(localBtn);
 
 			var localDetails = E('details', { 'class': 'rcf-details' }, [
@@ -847,9 +806,6 @@ return view.extend({
 			]);
 
 			return [
-				nodeText('label', 'rcf-field-label', '要安装哪个版本？（框内可留空）'),
-				tagInput,
-				tagHint,
 				E('div', { 'class': 'rcf-actions-row' }, [ preBtn, installBtn ]),
 				localDetails
 			];
@@ -883,7 +839,6 @@ return view.extend({
 					title: 'IMWrt WiFi-YES',
 					localPlaceholder: '/mnt/mmcblk0p28/upload/imwrt-yes',
 					localDesc: '本地目录需包含 immortalwrt-...-sysupgrade.bin 与同批 kmod-<tag>.zip；本地模式不格式化 p28。',
-					tagSetter: function(el) { tagImwrtYes = el; },
 					btnSetter: function(el) { btnImwrtYesFw = el; }
 				}))
 			]);
@@ -898,14 +853,13 @@ return view.extend({
 					title: 'IMWrt WiFi-NO',
 					localPlaceholder: '/mnt/mmcblk0p28/upload/imwrt-no',
 					localDesc: '本地目录需包含 immortalwrt-...-sysupgrade.bin 与同批 kmod-<tag>.zip；本地模式不格式化 p28。',
-					tagSetter: function(el) { tagImwrtNo = el; },
 					btnSetter: function(el) { btnImwrtNoFw = el; }
 				}))
 			]);
 			var partial = E('details', { 'class': 'rcf-details' }, [
 				E('summary', {}, [ '局部升级：仅更新 p28 kmod 离线源（不重启）' ]),
 				E('div', { 'class': 'rcf-details-body' }, [
-					nodeText('span', 'rcf-hint', '只清空并重解压 p28/packages/，使用上方对应变体输入框里的 Release 标签；不改动系统分区，也不会重启。'),
+					nodeText('span', 'rcf-hint', '将使用最新 Release，只清空并重解压 p28/packages/；不改动系统分区，也不会重启。'),
 					E('div', { 'class': 'rcf-actions-row' }, [
 						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': function() { startKmodOnly('imwrt-yes'); } }, [ '仅更新 WiFi-YES kmod' ]),
 						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': function() { startKmodOnly('imwrt-no'); } }, [ '仅更新 WiFi-NO kmod' ])
@@ -932,7 +886,7 @@ return view.extend({
 		function buildHero() {
 			statusEl = E('span', { 'class': 'rcf-state-pill', 'data-state': 'idle' }, [ '空闲' ]);
 			refreshBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refresh }, [ '刷新' ]);
-			btnRefreshTags = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refreshTags }, [ '重新拉取 Release' ]);
+			btnRefreshTags = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refreshTags }, [ '刷新版本缓存' ]);
 
 			var mSlot = metric('当前启动槽', '…', '读取中…', false, false);
 			slotMetricValue = mSlot.value; slotMetricSub = mSlot.sub;
@@ -976,7 +930,6 @@ return view.extend({
 				title: 'iNextOS 主线测试版',
 				localPlaceholder: '/mnt/mmcblk0p28/upload/inextos',
 				localDesc: '本地目录需要 inextos-kernel.itb、inextos-rootfs-ax1800pro.ext4.xz、install-to-emmc.sh 与 sha256sums.txt；本地模式不会格式化 p28，只格式化目标 p29。',
-				tagSetter: function(el) { tagInxMainline = el; },
 				btnSetter: function(el) { btnInxMainlineFw = el; }
 			});
 			var inxPartial = E('details', { 'class': 'rcf-details' }, [
