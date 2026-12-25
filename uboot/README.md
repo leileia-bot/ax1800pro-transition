@@ -29,6 +29,7 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 
 - `bootipq` 在分区缺失、`rootfs`/`rootfs_1` 解析失败、内核读取失败或 FIT/legacy 格式无效等任意非零返回时，都会进入 Web failsafe，不再停在命令行。
 - 刷入 U-Boot 时同时写 `0:APPSBL` 与 `0:APPSBL_1`（若 GPT 存在），避免 SBL 选择备用副本时仍运行旧 U-Boot。
+  - 首次从旧版/原厂 U-Boot 升级到修复版（`20261225-094322` 及之后）时，第一次刷写仍由旧 U-Boot 执行，只会更新 `0:APPSBL`；重启进入修复版后需再刷一次同一个 `.bin`，把 `0:APPSBL_1` 同步为修复版。流程仍是：先 GPT → 再 U-Boot（同一文件刷两次）→ 过渡固件。
 - SMEM 无有效 bootconfig 时，`bootipq` 从 eMMC 读取主 `0:BOOTCONFIG`，失败再读备 `0:BOOTCONFIG1` 并回写修复主分区；要求存在 `rootfs` 条目。
 - U-Boot 与 `fwgpt bootslot` 都会在 bootconfig 缺失条目时补齐 `0:HLOS`/`rootfs`/`0:WIFIFW`；`fwgpt` 在主备均损坏时初始化默认表，保证切槽仍可完成。
 - 槽 A 的 bootargs 修复了写入只读字符串的越界问题；每个槽都会生成 `root=PARTUUID=<uuid> gpt rootfsname=rootfs[_1]`，且每次 `bootipq` 强制刷新 `fsbootargs`。

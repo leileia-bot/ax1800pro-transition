@@ -58,7 +58,7 @@
 ### 第二步：更新双启动 U-Boot
 
 1. 仍在 `http://192.168.1.1` 的 U-Boot Web failsafe 页面，进入 **U-Boot 升级/固件升级**入口（具体按钮以当前 U-Boot 页面为准）。
-2. 选择 `build-uboot` Release 的 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin` 上传并刷写。U-Boot 会同时更新 `0:APPSBL` 与 `0:APPSBL_1` 两份引导，确保双启动槽一致。
+2. 选择 `build-uboot` Release 的 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin` 上传并刷写。**修复版 U-Boot（`20261225-094322` 及之后）会同时更新 `0:APPSBL` 与 `0:APPSBL_1`；如果当前运行的还是旧版/原厂 U-Boot，第一次刷写只会写 `0:APPSBL`，重启进入新版后需要再刷一次同一个文件，才能把 `0:APPSBL_1` 也同步成修复版。**
 3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位进入新 U-Boot Web failsafe。
 4. 验证新 U-Boot：
    - 首页/固件页应出现「U-Boot 双启动」卡片，显示当前启动槽和切换按钮；
