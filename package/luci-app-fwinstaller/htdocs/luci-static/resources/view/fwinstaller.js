@@ -649,14 +649,7 @@ return view.extend({
 				message: '只更新 p16 内核和 p29 中的 lib/modules/，不格式化 p28/p29，不改 /etc 与其他文件。完成后切回槽 A，需要手动重启。\n\n将使用最新 Release；请确认当前 iNextOS 根文件系统版本与目标 Release 匹配，避免内核与模块版本不一致。'
 			});
 		}
-		function startKmodOnly(sys) {
-			runCmd([ 'start-kmod-only', sys, '' ], {
-				title: '仅更新 ' + fwName(sys) + ' 的 p28 kmod 离线源？',
-				confirmLabel: '更新 kmod',
-				message: '只清空并重新解压 p28/packages/，不改 p16/p18/p27/p29，也不会重启。将使用最新 Release；请确认当前 IMWrt 的版本与离线源内核/模块一致。'
-			});
-		}
-		function runAction(args, confirmOpts, rebooting, okMsg) {
+	function runAction(args, confirmOpts, rebooting, okMsg) {
 			confirmDialog(confirmOpts).then(function(ok) {
 				if (!ok) return;
 				fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
@@ -856,16 +849,6 @@ return view.extend({
 					btnSetter: function(el) { btnImwrtNoFw = el; }
 				}))
 			]);
-			var partial = E('details', { 'class': 'rcf-details' }, [
-				E('summary', {}, [ '局部升级：仅更新 p28 kmod 离线源（不重启）' ]),
-				E('div', { 'class': 'rcf-details-body' }, [
-					nodeText('span', 'rcf-hint', '将使用最新 Release，只清空并重解压 p28/packages/；不改动系统分区，也不会重启。'),
-					E('div', { 'class': 'rcf-actions-row' }, [
-						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': function() { startKmodOnly('imwrt-yes'); } }, [ '仅更新 WiFi-YES kmod' ]),
-						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': function() { startKmodOnly('imwrt-no'); } }, [ '仅更新 WiFi-NO kmod' ])
-					])
-				])
-			]);
 			var head = E('div', { 'class': 'rcf-card-head' }, [
 				E('div', { 'class': 'rcf-card-title' }, [
 					nodeText('div', 'rcf-os-mark', 'W'),
@@ -877,8 +860,7 @@ return view.extend({
 			]);
 			var rows = [
 				nodeText('p', 'rcf-card-desc', '共用兼容 GPT：每次安装先尝试备份旧 /etc/config 到 p28/fwinstaller-backup，再格式化 p28/p29；下载 sysupgrade 与同批 kmod，把 kmod 解压到 /mnt/mmcblk0p28/packages/，再将 kernel/root 直接写入 p16 内核与 p18 rootfs，完成后切回槽 A 并自动重启。p27 过渡固件保留，p29 保留为数据盘（目标系统首次启动后自动挂载）。'),
-				E('div', { 'class': 'rcf-variant-grid' }, [ yes, no ]),
-				partial
+				E('div', { 'class': 'rcf-variant-grid' }, [ yes, no ])
 			];
 			return E('section', { 'class': 'rcf-card' }, [ head ].concat(rows));
 		}
