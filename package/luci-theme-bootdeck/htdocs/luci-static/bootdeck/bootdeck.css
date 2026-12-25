@@ -1290,6 +1290,9 @@ html[data-bd-mode="light"] .rcf-metric { background: var(--bd-surface-2); }
 .rcf-os-body { display: flex; flex-direction: column; gap: 9px; margin-top: auto; }
 
 .rcf-field-label { display: block; margin: 0 0 4px; color: var(--bd-muted); font-size: 11px; font-weight: 600; line-height: 1.4; }
+.rcf-git-info { padding: 7px 9px; border: 1px solid var(--bd-border); border-radius: 8px; background: var(--bd-bg-soft); color: var(--bd-text-2); font-size: 11.5px; line-height: 1.55; word-break: break-all; }
+.rcf-git-info b { color: var(--bd-text); font-family: var(--bd-mono); font-weight: 600; }
+.rcf-git-info.is-missing { color: var(--bd-muted); }
 .rcf-tag-hint { margin: 0 0 4px; color: var(--bd-muted); font-size: 11.5px; line-height: 1.55; word-break: break-word; }
 .rcf-tag-hint b { color: var(--bd-text-2); font-family: var(--bd-mono); font-weight: 600; }
 .rcf-tag-hint.is-missing { color: var(--bd-warn, #fbbf24); }

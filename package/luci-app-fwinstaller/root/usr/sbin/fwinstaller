@@ -513,7 +513,10 @@ imwrt_latest_tag_for() {
 refresh_tags() {
 	rm -rf "$TAGDIR"
 	mkdir -p "$TAGDIR"
-	echo "Release 标签缓存已清空，正在重新拉取"
+	( latest_tag leileia-bot/ax1800pro-iNextOS >/dev/null 2>&1 || true ) &
+	( latest_imwrt_tags >/dev/null 2>&1 || true ) &
+	wait
+	echo "Git 最新固件信息已更新"
 }
 
 # 仅读取本地标签缓存，不发起网络请求（供 status 等实时轮询使用）

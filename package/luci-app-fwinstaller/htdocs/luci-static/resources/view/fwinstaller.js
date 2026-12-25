@@ -177,6 +177,8 @@ return view.extend({
 		var btnInxMainlineFw, btnImwrtYesFw, btnImwrtNoFw;
 		var dock, dockIcon, dockTitle, dockPct, dockStep, dockBar, dockFill, dockViewBtn, dockCloseBtn;
 		var tabsEl, tabButtons = [], tabPanels = [];
+		var tagInfoInx, tagInfoYes, tagInfoNo;
+		var tagFetching = false;
 
 		/* ------------------------------------------------------------ state */
 		var activeTab = 'install';
@@ -187,7 +189,6 @@ return view.extend({
 		var taskNodes = {};
 		var currentJobKey = null;
 		var dockDismissed = false;
-		var localButtons = [];
 		var preflightButtons = [];
 
 		/* ------------------------------------------------------------ modal */
@@ -231,6 +232,27 @@ return view.extend({
 		function nodeText(tag, cls, text) {
 			return E(tag, cls ? { 'class': cls } : {}, [ text == null ? '' : String(text) ]);
 		}
+		function fmtTagTime(tag) {
+			var m = /-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(tag || '');
+			if (!m) return '';
+			return m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] + ':' + m[6];
+		}
+
+		function setGitInfo(el, tag) {
+			if (!el) return;
+			el.textContent = '';
+			if (!tag) {
+				el.classList.add('is-missing');
+				el.textContent = tagFetching ? 'Git 当前固件：正在读取最新 Release 信息…' : 'Git 当前固件：尚未获取（点右上角「刷新 Git 信息」）';
+				return;
+			}
+			el.classList.remove('is-missing');
+			el.appendChild(document.createTextNode('Git 当前固件：'));
+			el.appendChild(E('b', {}, [ tag ]));
+			var t = fmtTagTime(tag);
+			if (t) el.appendChild(document.createTextNode(' · 构建时间：' + t));
+		}
+
 		function aggregatePct(tasks) {
 			if (!tasks || !tasks.length) return -1;
 			var values = [];
@@ -352,6 +374,11 @@ return view.extend({
 				}
 			});
 
+			/* Git 当前固件与构建时间 */
+			setGitInfo(tagInfoInx, st.inextos_mainline_tag || '');
+			setGitInfo(tagInfoYes, st.imwrt_yes_tag || '');
+			setGitInfo(tagInfoNo, st.imwrt_no_tag || '');
+
 			/* inputs */
 			if (mirrorInput && mirrorInput.dataset.edited !== '1' && st.mirror !== undefined) mirrorInput.value = st.mirror || '';
 
@@ -365,7 +392,6 @@ return view.extend({
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = installDisabled;
 			if (btnOpenwrt) btnOpenwrt.disabled = installDisabled;
 			if (btnOpenwrtLocal) btnOpenwrtLocal.disabled = installDisabled;
-			localButtons.forEach(function(b) { b.disabled = installDisabled; });
 			preflightButtons.forEach(function(b) { b.disabled = busy; });
 			if (btnBootA) btnBootA.disabled = busy || !slotOk.a;
 			if (btnPinA) btnPinA.disabled = busy || !slotOk.a;
@@ -545,7 +571,7 @@ return view.extend({
 
 		function refreshTags() {
 			if (btnRefreshTags) btnRefreshTags.disabled = true;
-			if (stepEl) stepEl.textContent = '正在刷新版本缓存…';
+			if (stepEl) stepEl.textContent = '正在获取 Git 最新固件信息…';
 			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function(r) {
 				if (r.code !== 0) alertDialog('清空缓存失败', r.stderr || r.stdout || ('exit ' + r.code));
 				return refresh();
@@ -553,6 +579,15 @@ return view.extend({
 				alertDialog('调用失败', String(e));
 				refresh();
 			});
+		}
+
+		function prefetchTagsSilent() {
+			if (tagFetching) return;
+			tagFetching = true;
+			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function() {
+				tagFetching = false;
+				refresh();
+			}).catch(function() { tagFetching = false; });
 		}
 
 		function showPreflight(text) {
@@ -622,17 +657,7 @@ return view.extend({
 				runCmd([ 'start', sys, '' ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
 			});
 		}
-		function startLocal(sys, dir) {
-			dir = (dir || '').trim();
-			if (!dir) { alertDialog('缺少本地目录', '请填写本地固件目录路径（需要先把文件放到 p28 并挂载到 /mnt/mmcblk0p28）。'); return; }
-			runCmd([ 'start-local', sys, dir, '' ], {
-				title: '从本地目录安装 ' + fwName(sys) + '？',
-				confirmLabel: '开始本地安装',
-				danger: true,
-				message: '目录：' + dir + '\n\n本地模式不会格式化 p28，只处理目标系统分区。请确认目录中文件完整且与 Release 命名一致（iNextOS 需要 kernel、rootfs、install-to-emmc.sh、sha256sums.txt；IMWrt 需要 sysupgrade.bin 与同批 kmod 离线包）。刷写期间请勿断电。'
-			});
-		}
-		function startOpenwrt() {
+	function startOpenwrt() {
 			var file = (openwrtPath && openwrtPath.value || '').trim();
 			if (!file) { alertDialog('缺少固件路径', '请填写固件文件在设备上的路径，例如 /mnt/mmcblk0p28/upload/sysupgrade.bin 或 factory.bin。'); return; }
 			runCmd([ 'start-openwrt', file ], {
@@ -774,35 +799,20 @@ return view.extend({
 		}
 
 		function versionControls(cfg) {
+			var gitInfo = E('div', { 'class': 'rcf-git-info' }, [ 'Git 当前固件：正在读取最新 Release 信息…' ]);
+			if (cfg.infoSetter) cfg.infoSetter(gitInfo);
+
 			var preBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': function() { preflightOnly(cfg.sys, ''); } }, [ '预检' ]);
 			preflightButtons.push(preBtn);
 			var installBtn = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': function() { startFw(cfg.sys); } }, [ cfg.installLabel || '刷入此版本' ]);
 			cfg.btnSetter(installBtn);
 
-			var localInput = E('input', {
-				'type': 'text',
-				'class': 'rcf-input',
-				'placeholder': cfg.localPlaceholder || '/mnt/mmcblk0p28/upload/',
-				'autocomplete': 'off',
-				'aria-label': cfg.title + ' 本地固件目录'
-			});
-			var localBtn = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { startLocal(cfg.sys, localInput.value); } }, [ '本地目录安装' ]);
-			localButtons.push(localBtn);
-
-			var localDetails = E('details', { 'class': 'rcf-details' }, [
-				E('summary', {}, [ '本地目录离线安装' ]),
-				E('div', { 'class': 'rcf-details-body' }, [
-					nodeText('span', 'rcf-hint', cfg.localDesc || '需要先把完整 Release 文件放到 p28 并挂载到 /mnt/mmcblk0p28；本地模式不格式化 p28。'),
-					localInput,
-					E('div', { 'class': 'rcf-actions-row' }, [ localBtn ])
-				])
-			]);
-
 			return [
-				E('div', { 'class': 'rcf-actions-row' }, [ preBtn, installBtn ]),
-				localDetails
+				gitInfo,
+				E('div', { 'class': 'rcf-actions-row' }, [ preBtn, installBtn ])
 			];
 		}
+
 
 		function osCard(cfg) {
 			var titleKids = [ cfg.title ];
@@ -830,8 +840,7 @@ return view.extend({
 				E('div', { 'class': 'rcf-stack' }, versionControls({
 					sys: 'imwrt-yes',
 					title: 'IMWrt WiFi-YES',
-					localPlaceholder: '/mnt/mmcblk0p28/upload/imwrt-yes',
-					localDesc: '本地目录需包含 immortalwrt-...-sysupgrade.bin 与同批 kmod-<tag>.zip；本地模式不格式化 p28。',
+					infoSetter: function(el) { tagInfoYes = el; },
 					btnSetter: function(el) { btnImwrtYesFw = el; }
 				}))
 			]);
@@ -844,8 +853,7 @@ return view.extend({
 				E('div', { 'class': 'rcf-stack' }, versionControls({
 					sys: 'imwrt-no',
 					title: 'IMWrt WiFi-NO',
-					localPlaceholder: '/mnt/mmcblk0p28/upload/imwrt-no',
-					localDesc: '本地目录需包含 immortalwrt-...-sysupgrade.bin 与同批 kmod-<tag>.zip；本地模式不格式化 p28。',
+					infoSetter: function(el) { tagInfoNo = el; },
 					btnSetter: function(el) { btnImwrtNoFw = el; }
 				}))
 			]);
@@ -868,7 +876,7 @@ return view.extend({
 		function buildHero() {
 			statusEl = E('span', { 'class': 'rcf-state-pill', 'data-state': 'idle' }, [ '空闲' ]);
 			refreshBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refresh }, [ '刷新' ]);
-			btnRefreshTags = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refreshTags }, [ '刷新版本缓存' ]);
+			btnRefreshTags = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refreshTags }, [ '刷新 Git 信息' ]);
 
 			var mSlot = metric('当前启动槽', '…', '读取中…', false, false);
 			slotMetricValue = mSlot.value; slotMetricSub = mSlot.sub;
@@ -910,8 +918,7 @@ return view.extend({
 			var inxControls = versionControls({
 				sys: 'inextos-mainline',
 				title: 'iNextOS 主线测试版',
-				localPlaceholder: '/mnt/mmcblk0p28/upload/inextos',
-				localDesc: '本地目录需要 inextos-kernel.itb、inextos-rootfs-ax1800pro.ext4.xz、install-to-emmc.sh 与 sha256sums.txt；本地模式不会格式化 p28，只格式化目标 p29。',
+				infoSetter: function(el) { tagInfoInx = el; },
 				btnSetter: function(el) { btnInxMainlineFw = el; }
 			});
 			var inxPartial = E('details', { 'class': 'rcf-details' }, [
@@ -967,7 +974,7 @@ return view.extend({
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；下载支持重试、镜像前缀、断点续传与进度/ETA。也可以展开各系统卡片的「本地目录离线安装」直接从 p28 安装。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS 与 IMWrt 均从 GitHub 最新 Release 拉取安装，下载支持重试、镜像前缀、断点续传与进度/ETA。刷写期间不要断电或关闭页面。')
 				])
 			]);
 
@@ -1176,6 +1183,7 @@ return view.extend({
 			updateDock(lastStatus, lastTasks);
 			reloadHistoryAndBackups();
 			poll.add(refresh, 1);
+			if (!lastStatus.inextos_mainline_tag || !lastStatus.imwrt_yes_tag || !lastStatus.imwrt_no_tag) prefetchTagsSilent();
 			return root;
 		});
 	}
