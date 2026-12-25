@@ -853,6 +853,20 @@ dashboard_cmd() {
 	if [ "$a_any" = 0 ]; then
 		echo "system|A|槽 A 尚未安装系统|empty|p18 与 p29 均未检测到目标系统|p16 + p18 / p29"
 	fi
+
+	# p28 下载与安装工作区（UserData，不参与启动）
+	if [ -b /dev/mmcblk0p28 ]; then
+		p28_fs=$(blkid -o value -s TYPE /dev/mmcblk0p28 2>/dev/null | head -n 1)
+		p28_mnt=$(awk '$1 == "/dev/mmcblk0p28" { print $2; exit }' /proc/mounts 2>/dev/null)
+		if [ -n "$p28_fs" ]; then
+			p28_desc="$p28_fs"
+			[ -n "$p28_mnt" ] && p28_desc="$p28_desc · 挂载于 $p28_mnt"
+			p28_desc="$p28_desc · 下载与安装工作区"
+		else
+			p28_desc="raw 未格式化 · 下载与安装工作区"
+		fi
+		echo "system|WS|p28 下载工作区|workspace|$(d_safe "$p28_desc")|p28"
+	fi
 }
 
 unmount_partition() {

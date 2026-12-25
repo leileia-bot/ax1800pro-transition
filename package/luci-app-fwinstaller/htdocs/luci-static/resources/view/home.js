@@ -14,7 +14,7 @@ var LIFE_LABELS = {
 	'0x09': '80–90%', '0x0a': '90–100%', '0x0b': '已超出寿命'
 };
 var EOL_LABELS = { '0x01': '正常', '0x02': '接近寿命终点', '0x03': '寿命告急' };
-var STATE_LABELS = { current: '当前运行', installed: '已安装', empty: '空 / 未安装', missing: '校验失败', incomplete: '缺少引导内核' };
+var STATE_LABELS = { current: '当前运行', installed: '已安装', empty: '空 / 未安装', missing: '校验失败', incomplete: '缺少引导内核', workspace: '工作区' };
 var SLOT_NAMES = { A: '槽 A', B: '槽 B', unknown: '未知' };
 var ROLE_KEYS = { 16: true, 17: true, 18: true, 27: true, 28: true, 29: true };
 
@@ -287,10 +287,10 @@ function buildSystemsCard(d) {
 	var list = [];
 	d.systems.forEach(function(sys) {
 		var stateCls = sys.state === 'current' ? 'current' : (sys.state === 'installed' ? 'installed' : (sys.state === 'empty' ? 'empty' : 'bad'));
-		var badge = sys.slot === 'DATA' ? 'p29' : (sys.slot === 'B' ? 'B' : 'A');
+		var badge = sys.slot === 'DATA' ? 'p29' : (sys.slot === 'WS' ? 'p28' : (sys.slot === 'B' ? 'B' : 'A'));
 		var meta = [];
 		meta.push(pill(sys.parts || '—', 'plain'));
-		meta.push(pill(STATE_LABELS[sys.state] || sys.state || '未知', sys.state === 'current' ? 'ok' : (sys.state === 'empty' ? 'plain' : (sys.state === 'installed' ? 'info' : 'bad'))));
+		meta.push(pill(STATE_LABELS[sys.state] || sys.state || '未知', sys.state === 'current' ? 'ok' : ((sys.state === 'empty' || sys.state === 'workspace') ? 'plain' : (sys.state === 'installed' ? 'info' : 'bad'))));
 		list.push(E('div', { 'class': 'bdh-sys is-' + stateCls }, [
 			nodeText('div', 'bdh-sys-badge', badge),
 			E('div', { 'class': 'bdh-sys-copy' }, [
@@ -303,11 +303,11 @@ function buildSystemsCard(d) {
 
 	return E('section', { 'class': 'rcf-card bdh-card' }, [
 		E('div', { 'class': 'rcf-card-head' }, [
-			E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ 'eMMC 里已安装的系统' ]) ]),
+			E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ 'eMMC 系统与工作区' ]) ]),
 			pill('只读探测', 'plain')
 		]),
 		E('div', { 'class': 'bdh-sys-list' }, list),
-		nodeText('p', 'bdh-hint', '槽 B = p17 内核 + p27 过渡固件；槽 A 的 p18 与 p29 共用 p16 内核，实际启动目标由 p16 写入的内核与 BOOTCONFIG 决定。p29 空盘会显示为空数据盘；探测只读挂载，不修改分区。')
+		nodeText('p', 'bdh-hint', '槽 B = p17 内核 + p27 过渡固件；槽 A 的 p18 与 p29 共用 p16 内核，实际启动目标由 p16 写入的内核与 BOOTCONFIG 决定；p28 为下载与安装工作区（UserData，不参与启动）。p29 空盘会显示为空数据盘；探测只读挂载，不修改分区。')
 	]);
 }
 

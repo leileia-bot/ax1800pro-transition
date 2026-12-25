@@ -278,11 +278,11 @@ small { font-size: .88em; }
 .bd-card-icon { flex: 0 0 auto; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: rgba(45, 212, 191, .12); color: var(--bd-accent); }
 .bd-card-icon svg { width: 16px; height: 16px; display: block; }
 .bd-home-card { margin-bottom: 8px; }
-.bd-logout-card { margin: 8px 4px 0; }
+.bd-logout-card { flex: 0 0 auto; margin: 8px 4px 0; }
 .bd-logout-card .bd-card-icon { background: rgba(255, 255, 255, .055); color: #93b4c2; }
 .bd-logout-card:hover .bd-card-icon { color: #e6f6fb; }
 
-.bd-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0; padding: 0 2px 12px; scrollbar-width: thin; scrollbar-color: #234353 transparent; }
+.bd-nav { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0; padding: 0 2px; scrollbar-width: thin; scrollbar-color: #234353 transparent; }
 .bd-nav-card {
 	display: flex;
 	flex-direction: column;
