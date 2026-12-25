@@ -168,7 +168,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 ## Bootdeck 恢复控制台与启动槽控制
 
-- **主页（`admin/home`）**：Bootdeck 新增系统主页，直接集成在 `luci-app-fwinstaller` 中，无额外插件依赖（`e2fsprogs + blkid + kmod-fs-ext4` 已随安装器打包）。数据来自只读的 `fwinstaller dashboard`（不联网、不写分区）：显示当前启动槽/GPT/运行时间、CPU 型号/核心/负载/调频/温度、内存与根文件系统占用、eMMC Life Time/Pre-EOL/dmesg 报错与容量、eMMC 系统与工作区（槽 B 过渡固件、槽 A p18 普通固件、p29 iNextOS/空数据盘、p28 下载工作区），以及 p1–p29 完整分区表（名称、容量、文件系统、挂载与占用）；页面每 10 秒自动刷新，也可手动刷新。
+- **主页（`admin/home`）**：Bootdeck 新增系统主页，直接集成在 `luci-app-fwinstaller` 中，无额外插件依赖（`e2fsprogs + blkid + kmod-fs-ext4` 已随安装器打包）。数据来自只读的 `fwinstaller dashboard`（不联网、不写分区）：显示当前启动槽/GPT/运行时间、CPU 型号/核心/负载/调频/温度、内存与根文件系统占用、eMMC Life Time/Pre-EOL/dmesg 报错与容量、eMMC 启动槽与工作区（槽 A 在上且为可变启动槽：普通固件 p16 + p18、p18 为数据盘，或 iNextOS p16 + p29、p29 为数据盘，随当前系统动态显示对应数据盘；槽 B 过渡固件、p28 下载工作区），以及 p1–p29 完整分区表（名称、容量、文件系统、挂载与占用）；页面每 10 秒自动刷新，也可手动刷新。
 
 > 「固件安装器」的 iNextOS 系列只保留 **iNextOS 主线测试版**（`leileia-bot/ax1800pro-iNextOS`），使用 p28/p29 布局，只写 p16+p29 并保留槽 B（p27 过渡固件）。
 

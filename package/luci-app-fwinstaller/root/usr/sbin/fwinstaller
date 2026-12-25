@@ -781,78 +781,60 @@ dashboard_cmd() {
 		n=$((n + 1))
 	done
 
-	# 已安装系统（只读探测，不修改分区）
+	# 启动槽与工作区（只读探测，不修改分区）
+	# 槽 B 状态先算好，稍后输出（槽 A 排在上方）
 	b_ok=0
 	kernel_valid mmcblk0p17 && fs_valid mmcblk0p27 && b_ok=1
 	if [ "$b_ok" = 1 ]; then
 		b_state="installed"; [ "$slot" = "B" ] && b_state="current"
-		echo "system|B|过渡固件 · Bootdeck|$b_state|$(d_safe "$rel · Linux $(uname -r 2>/dev/null)")|p17 + p27"
+		b_line="system|B|过渡固件 · Bootdeck|$b_state|$(d_safe "$rel · Linux $(uname -r 2>/dev/null)")|p17 + p27"
 	else
-		echo "system|B|过渡固件 · Bootdeck|missing|$(d_safe "p17 内核或 p27 rootfs 校验失败")|p17 + p27"
+		b_line="system|B|过渡固件 · Bootdeck|missing|$(d_safe "p17 内核或 p27 rootfs 校验失败")|p17 + p27"
 	fi
 
-	a_any=0
-	p29_os=""
+	# 槽 A 是可变启动槽：普通固件 = p16 + p18（p18 为数据盘）；iNextOS = p16 + p29（p29 为数据盘）
+	p29_os=""; p18_os=""
 	[ -b /dev/mmcblk0p29 ] && p29_os=$(probe_rootfs_os mmcblk0p29)
+	[ -b /dev/mmcblk0p18 ] && p18_os=$(probe_rootfs_os mmcblk0p18)
+	p29_kind=""; p29_desc=""; p29_fs=""
 	if [ -n "$p29_os" ]; then
-		p29_kind=${p29_os%%|*}
-		p29_rest=${p29_os#*|}
-		p29_desc=${p29_rest%%|*}
-		case "$p29_kind" in
-			empty)
-				echo "system|DATA|p29 数据盘|empty|$(d_safe "${p29_desc:-空 ext4 数据盘}")|p29"
-				;;
-			unknown)
-				a_any=1
-				p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
-				if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
-				echo "system|A|p29 rootfs（未识别）|$st|$(d_safe "$p29_desc")|p16 + p29"
-				;;
-			*)
-				a_any=1
-				p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
-				if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
-				echo "system|A|$p29_kind（p29）|$st|$(d_safe "$p29_desc")|p16 + p29"
-				;;
-		esac
+		p29_kind=${p29_os%%|*}; p29_rest=${p29_os#*|}; p29_desc=${p29_rest%%|*}; p29_fs=${p29_rest#*|}
 	elif [ -b /dev/mmcblk0p29 ]; then
-		fst29=$(blkid -o value -s TYPE /dev/mmcblk0p29 2>/dev/null | head -n 1)
-		if [ -z "$fst29" ]; then
-			echo "system|DATA|p29 数据盘|empty|raw 未格式化（未安装 iNextOS）|p29"
-		else
-			echo "system|DATA|p29 数据盘|empty|${fst29}（未识别系统）|p29"
-		fi
+		p29_fs=$(blkid -o value -s TYPE /dev/mmcblk0p29 2>/dev/null | head -n 1); [ -n "$p29_fs" ] || p29_fs=raw; p29_kind=raw
+	fi
+	p18_kind=""; p18_desc=""; p18_fs=""
+	if [ -n "$p18_os" ]; then
+		p18_kind=${p18_os%%|*}; p18_rest=${p18_os#*|}; p18_desc=${p18_rest%%|*}; p18_fs=${p18_rest#*|}
+	elif [ -b /dev/mmcblk0p18 ]; then
+		p18_fs=$(blkid -o value -s TYPE /dev/mmcblk0p18 2>/dev/null | head -n 1); [ -n "$p18_fs" ] || p18_fs=raw; p18_kind=raw
 	fi
 
-	p18_os=""
-	[ -b /dev/mmcblk0p18 ] && p18_os=$(probe_rootfs_os mmcblk0p18)
-	if [ -n "$p18_os" ]; then
-		p18_kind=${p18_os%%|*}
-		p18_rest=${p18_os#*|}
-		p18_desc=${p18_rest%%|*}
-		case "$p18_kind" in
-			empty)
-				echo "system|A|p18 rootfs（槽 A）|empty|$(d_safe "空 ext4（未安装普通固件）")|p18"
-				;;
-			*)
-				a_any=1
-				p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
-				if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
-				echo "system|A|$p18_kind（p18）|$st|$(d_safe "$p18_desc")|p16 + p18"
-				;;
-		esac
-	elif [ -b /dev/mmcblk0p18 ]; then
-		fst18=$(blkid -o value -s TYPE /dev/mmcblk0p18 2>/dev/null | head -n 1)
-		if [ -n "$fst18" ]; then
-			a_any=1
-			p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
-			if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
-			echo "system|A|p18 rootfs（槽 A）|$st|$(d_safe "$fst18（无法读取系统信息）")|p16 + p18"
+	a_mode=""
+	case "$p29_kind" in iNextOS|*OpenWrt*|*ImmortalWrt*) a_mode="p29" ;; esac
+	if [ -z "$a_mode" ]; then
+		case "$p18_kind" in iNextOS|*OpenWrt*|*ImmortalWrt*|"未知系统") a_mode="p18" ;; esac
+	fi
+	if [ -z "$a_mode" ] && [ "$p29_kind" = "未知系统" ]; then a_mode="p29"; fi
+
+	p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
+	if [ -n "$a_mode" ]; then
+		if [ "$p16ok" = 1 ]; then a_state="installed"; [ "$slot" = "A" ] && a_state="current"; else a_state="incomplete"; fi
+		if [ "$a_mode" = "p29" ]; then
+			if [ "$p29_kind" = "未知系统" ]; then a_name="p29 rootfs（未识别）"; else a_name="$p29_kind（p29）"; fi
+			a_desc="槽 A iNextOS 模式 · p29 为数据盘 · ${p29_desc:-未知系统}"
+			echo "system|A|$(d_safe "$a_name")|$a_state|$(d_safe "$a_desc")|p16 + p29"
+			echo "system|D|p29 数据盘|data|$(d_safe "槽 A iNextOS 数据盘 · ${p29_fs:-未知文件系统}")|p29"
+		else
+			a_name="普通固件 · ${p18_kind}（p18）"
+			a_desc="槽 A 普通固件模式 · p18 为数据盘 · ${p18_desc:-未知系统}"
+			echo "system|A|$(d_safe "$a_name")|$a_state|$(d_safe "$a_desc")|p16 + p18"
+			echo "system|D|p18 数据盘|data|$(d_safe "槽 A 普通固件数据盘 · ${p18_fs:-未知文件系统}")|p18"
 		fi
+	else
+		echo "system|A|槽 A 尚未安装系统|empty|$(d_safe "可选普通固件 p16 + p18（p18 为数据盘）或 iNextOS p16 + p29（p29 为数据盘）")|p16 + p18 / p29"
 	fi
-	if [ "$a_any" = 0 ]; then
-		echo "system|A|槽 A 尚未安装系统|empty|p18 与 p29 均未检测到目标系统|p16 + p18 / p29"
-	fi
+
+	echo "$b_line"
 
 	# p28 下载与安装工作区（UserData，不参与启动）
 	if [ -b /dev/mmcblk0p28 ]; then
@@ -867,6 +849,7 @@ dashboard_cmd() {
 		fi
 		echo "system|WS|p28 下载工作区|workspace|$(d_safe "$p28_desc")|p28"
 	fi
+
 }
 
 unmount_partition() {
