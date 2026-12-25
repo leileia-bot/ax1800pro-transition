@@ -178,11 +178,17 @@ jobs:
           open(p, 'w', encoding='utf-8').write(s2)
           print(f'moved LuCI reboot menu: {old} -> {new}')
           PY
-          grep -q '"admin/services/fwinstaller"' package/luci-app-fwinstaller/root/usr/share/luci/menu.d/luci-app-fwinstaller.json || { echo "ERROR: 固件安装器菜单未放到 services"; exit 1; }
-          ! grep -q '"admin/system/fwinstaller"' package/luci-app-fwinstaller/root/usr/share/luci/menu.d/luci-app-fwinstaller.json || { echo "ERROR: 固件安装器菜单仍在 system"; exit 1; }
+          MENU_FW_SRC=package/luci-app-fwinstaller/root/usr/share/luci/menu.d/luci-app-fwinstaller.json
+          grep -q '"admin/services/fwinstaller"' "$MENU_FW_SRC" || { echo "ERROR: 固件安装器菜单未放到 services"; exit 1; }
+          ! grep -q '"admin/system/fwinstaller"' "$MENU_FW_SRC" || { echo "ERROR: 固件安装器菜单仍在 system"; exit 1; }
+          grep -q '"admin/home"' "$MENU_FW_SRC" && grep -q '"path": "home"' "$MENU_FW_SRC" || { echo "ERROR: 缺少 Bootdeck 主页菜单"; exit 1; }
           FW_BIN=package/luci-app-fwinstaller/root/usr/sbin/fwinstaller
           FW_JS=package/luci-app-fwinstaller/htdocs/luci-static/resources/view/fwinstaller.js
+          HOME_JS=package/luci-app-fwinstaller/htdocs/luci-static/resources/view/home.js
+          test -f "$HOME_JS" || { echo "ERROR: 缺少 Bootdeck 主页前端 home.js"; exit 1; }
           sh -n "$FW_BIN"
+          grep -q 'dashboard_cmd' "$FW_BIN" && grep -q 'system|B|' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 dashboard 数据采集"; exit 1; }
+          grep -q 'dashboard' "$HOME_JS" && grep -q 'bdh-' "$HOME_JS" || { echo "ERROR: home.js 未调用 dashboard 或缺少页面结构"; exit 1; }
           grep -q 'task_add' "$FW_BIN" && grep -q 'tasks_cmd' "$FW_BIN" && grep -q 'download_file' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少进度任务逻辑"; exit 1; }
           grep -q 'loadTasks' "$FW_JS" && grep -q 'fwi-track' "$FW_JS" && grep -q 'fwi-slide' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少进度条渲染"; exit 1; }
           grep -q 'inextos-mainline' "$FW_BIN" && grep -q 'inextos_mainline_tag' "$FW_BIN" && grep -q 'leileia-bot/ax1800pro-iNextOS' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 iNextOS 主线测试版支持"; exit 1; }
@@ -382,13 +388,17 @@ jobs:
           ! grep -q '"admin/system/reboot"' "$MENU_MOD" || { echo "ERROR: 系统菜单仍有重启入口"; exit 1; }
           grep -q '"admin/services/fwinstaller"' "$MENU_FW" || { echo "ERROR: 固件安装器菜单未落到 services"; exit 1; }
           ! grep -q '"admin/system/fwinstaller"' "$MENU_FW" || { echo "ERROR: 系统菜单仍有固件安装器入口"; exit 1; }
+          grep -q '"admin/home"' "$MENU_FW" || { echo "ERROR: rootfs 缺少 Bootdeck 主页菜单"; exit 1; }
           echo "OK: 重启与固件安装器已移至服务菜单"
 
           # 进度条功能终检：后台任务流与前端渲染文件都已进 rootfs
           FW_BIN_R=$(find build_dir -path '*/usr/sbin/fwinstaller' | head -1)
           FW_JS_R=$(find build_dir -name 'fwinstaller.js' -path '*luci-static/resources/view/*' | head -1)
+          HOME_JS_R=$(find build_dir -name 'home.js' -path '*luci-static/resources/view/*' | head -1)
           [ -n "$FW_BIN_R" ] && [ -f "$FW_BIN_R" ] || { echo "ERROR: rootfs 缺少 fwinstaller 后台脚本"; exit 1; }
           [ -n "$FW_JS_R" ] && [ -f "$FW_JS_R" ] || { echo "ERROR: rootfs 缺少 fwinstaller 前端视图"; exit 1; }
+          [ -n "$HOME_JS_R" ] && [ -f "$HOME_JS_R" ] || { echo "ERROR: rootfs 缺少 Bootdeck 主页视图 home.js"; exit 1; }
+          grep -q 'dashboard_cmd' "$FW_BIN_R" && grep -q 'dashboard' "$HOME_JS_R" || { echo "ERROR: rootfs 缺少主页 dashboard 数据采集或前端调用"; exit 1; }
           grep -q 'tasks_cmd' "$FW_BIN_R" && grep -q 'task_add' "$FW_BIN_R" || { echo "ERROR: rootfs fwinstaller 后台不是进度版"; exit 1; }
           grep -q 'fwi-track' "$FW_JS_R" && grep -q 'fwi-slide' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 前端不是进度版"; exit 1; }
           grep -q 'inextos-mainline' "$FW_BIN_R" && grep -q 'inextos_mainline_tag' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_JS_R" && grep -q 'fwi-result' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
@@ -408,6 +418,8 @@ jobs:
             [ -n "$f" ] && [ -f "$f" ] || { echo "ERROR: rootfs 缺少 Bootdeck 主题文件"; exit 1; }
           done
           grep -q 'rcf-deck' "$THEME_CSS_R" || { echo "ERROR: Bootdeck CSS 缺少安装器 deck 样式"; exit 1; }
+          grep -q 'bdh-home' "$THEME_CSS_R" || { echo "ERROR: Bootdeck CSS 缺少主页 dashboard 样式"; exit 1; }
+          grep -q 'bd.nav.expanded' "$THEME_JS_R" || { echo "ERROR: Bootdeck 侧栏不是默认折叠版本"; exit 1; }
           grep -q 'bd-rail' "$THEME_HDR_R" && grep -q 'bd-login-shell' "$THEME_SYS_R" || { echo "ERROR: Bootdeck 模板结构异常"; exit 1; }
           grep -q 'bootdeck' "$THEME_DEF_R" || { echo "ERROR: Bootdeck 默认主题脚本异常"; exit 1; }
           ! grep -q 'luci-theme-vantage' "$MANIFEST" || { echo "ERROR: manifest 仍包含 Vantage"; exit 1; }

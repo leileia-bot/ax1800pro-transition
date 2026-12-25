@@ -80,10 +80,13 @@
 
 	function bindBottomNav() {
 		var path = (window.location && window.location.pathname) || '';
-		Array.prototype.forEach.call(document.querySelectorAll('.bd-mobile-nav a'), function (a) {
+		var links = Array.prototype.slice.call(document.querySelectorAll('.bd-mobile-nav a'));
+		var matched = false;
+		links.forEach(function (a) {
 			var target = a.getAttribute('data-match') || '';
-			if (target && path.indexOf(target) >= 0) a.classList.add('active');
+			if (target && path.indexOf(target) >= 0) { a.classList.add('active'); matched = true; }
 		});
+		if (!matched && links.length && /(^|\/)cgi-bin\/luci\/?(admin)?\/?$/.test(path)) links[0].classList.add('active');
 	}
 
 	function start() {

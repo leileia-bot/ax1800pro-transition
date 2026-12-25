@@ -26,12 +26,14 @@ var ICONS = {
 	storage: [ [ 'ellipse', { cx: '12', cy: '6', rx: '7', ry: '2.5' } ], [ 'path', { d: 'M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5' } ] ],
 	dashboard: [ [ 'rect', { x: '3.5', y: '3.5', width: '7', height: '9', rx: '1.5' } ], [ 'rect', { x: '13.5', y: '3.5', width: '7', height: '5', rx: '1.5' } ], [ 'rect', { x: '13.5', y: '11.5', width: '7', height: '9', rx: '1.5' } ], [ 'rect', { x: '3.5', y: '15.5', width: '7', height: '5', rx: '1.5' } ] ],
 	generic: [ [ 'circle', { cx: '12', cy: '12', r: '8' } ], [ 'circle', { cx: '12', cy: '12', r: '2.2' } ] ],
-	chevron: [ [ 'path', { d: 'm7 10 5 5 5-5' } ] ]
+	chevron: [ [ 'path', { d: 'm7 10 5 5 5-5' } ] ],
+	home: [ [ 'path', { d: 'M3.5 10.5 12 3.5l8.5 7' } ], [ 'path', { d: 'M5.5 9.5V20h13V9.5' } ], [ 'path', { d: 'M9.5 20v-5.5h5V20' } ] ]
 };
 
 function iconFor(name) {
 	name = String(name || '').toLowerCase();
-	if (/status|overview|dashboard|home/.test(name)) return 'status';
+	if (name === 'home') return 'home';
+	if (/status|overview|dashboard/.test(name)) return 'status';
 	if (/system|admin|upgrade|reboot/.test(name)) return 'system';
 	if (/service|fwinstaller|daed|clash|app/.test(name)) return 'services';
 	if (/network|wireless|interface|firewall|routes/.test(name)) return 'network';
@@ -93,17 +95,17 @@ function appendLink(box, label, href, iconName, active) {
 	return a;
 }
 
-var NAV_COLLAPSE_KEY = 'bd.nav.collapsed';
+var NAV_EXPANDED_KEY = 'bd.nav.expanded';
 
-function loadCollapsed() {
+function loadExpanded() {
 	try {
-		var v = JSON.parse(window.localStorage.getItem(NAV_COLLAPSE_KEY) || '[]');
+		var v = JSON.parse(window.localStorage.getItem(NAV_EXPANDED_KEY) || '[]');
 		return Array.isArray(v) ? v.map(String) : [];
 	} catch (e) { return []; }
 }
 
-function saveCollapsed(list) {
-	try { window.localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify(list)); } catch (e) {}
+function saveExpanded(list) {
+	try { window.localStorage.setItem(NAV_EXPANDED_KEY, JSON.stringify(list)); } catch (e) {}
 }
 
 function renderNav(tree) {
@@ -119,7 +121,7 @@ function renderNav(tree) {
 	var mode = modes.find(function (m) { return m.name === req[0]; }) || modes[0];
 	var cats = ui.menu.getChildren(mode);
 	var base = mode.name;
-	var collapsedList = loadCollapsed();
+	var expandedList = loadExpanded();
 
 	cats.forEach(function (cat) {
 		var catTitle = titleOf(cat) || cat.name;
@@ -130,7 +132,8 @@ function renderNav(tree) {
 			appendLink(group, catTitle, L.url(base, cat.name), iconFor(cat.name), isActivePath(cat.name));
 		} else {
 			var hasActive = children.some(function (child) { return isActivePath(cat.name, child.name); });
-			var collapsed = !hasActive && collapsedList.indexOf(cat.name) >= 0;
+			/* 首次进入默认全部折叠；仅保留用户手动展开过的分类 */
+			var collapsed = expandedList.indexOf(cat.name) < 0;
 			if (hasActive) {
 				var catEl = document.getElementById('bd-crumb-cat');
 				if (catEl) catEl.textContent = catTitle;
@@ -146,13 +149,13 @@ function renderNav(tree) {
 				E('span', { 'class': 'bd-nav-chevron', 'aria-hidden': 'true' }, [ makeIcon('chevron') ])
 			]);
 			toggle.addEventListener('click', function () {
-				var nowCollapsed = !group.classList.contains('is-collapsed');
-				var saved = loadCollapsed().filter(function (n) { return n !== cat.name; });
-				if (nowCollapsed) saved.push(cat.name);
-				saveCollapsed(saved);
-				group.classList.toggle('is-collapsed', nowCollapsed);
-				toggle.setAttribute('aria-expanded', nowCollapsed ? 'false' : 'true');
-				toggle.setAttribute('title', (nowCollapsed ? '展开 ' : '折叠 ') + catTitle);
+				var nowExpanded = group.classList.contains('is-collapsed');
+				var saved = loadExpanded().filter(function (n) { return n !== cat.name; });
+				if (nowExpanded) saved.push(cat.name);
+				saveExpanded(saved);
+				group.classList.toggle('is-collapsed', !nowExpanded);
+				toggle.setAttribute('aria-expanded', nowExpanded ? 'true' : 'false');
+				toggle.setAttribute('title', (nowExpanded ? '折叠 ' : '展开 ') + catTitle);
 			});
 			if (collapsed) group.classList.add('is-collapsed');
 			group.appendChild(toggle);

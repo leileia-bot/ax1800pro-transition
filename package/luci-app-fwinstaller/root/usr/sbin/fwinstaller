@@ -556,6 +556,272 @@ quick_status_cmd() {
 	if slot_check_reason 1 >/dev/null 2>&1; then echo "slot_b_ok=1"; else echo "slot_b_ok=0"; fi
 }
 
+d_safe() { printf '%s' "$*" | tr '\r\n|' '   '; }
+
+# 只读探测 rootfs 分区里的系统信息，输出: kind|desc|fstype
+probe_rootfs_os() {
+	p="$1"
+	dev="/dev/$p"
+	fstype=$(blkid -o value -s TYPE "$dev" 2>/dev/null | head -n 1)
+	case "$fstype" in squashfs|ext4|ext3|ext2) ;; *) return 0 ;; esac
+	mnt=$(awk -v d="$dev" '$1 == d { print $2; exit }' /proc/mounts 2>/dev/null)
+	tmpmnt=""
+	if [ -z "$mnt" ]; then
+		tmpmnt="/tmp/bootdeck-mnt-$p"
+		mkdir -p "$tmpmnt" 2>/dev/null || return 0
+		if [ "$fstype" = "squashfs" ]; then
+			if ! mount -t squashfs -o ro "$dev" "$tmpmnt" 2>/dev/null; then
+				rmdir "$tmpmnt" 2>/dev/null
+				return 0
+			fi
+		else
+			if ! mount -t "$fstype" -o ro,noload "$dev" "$tmpmnt" 2>/dev/null && \
+			   ! mount -t "$fstype" -o ro "$dev" "$tmpmnt" 2>/dev/null; then
+				rmdir "$tmpmnt" 2>/dev/null
+				return 0
+			fi
+		fi
+		mnt="$tmpmnt"
+	fi
+	kind=""; desc=""
+	if [ -f "$mnt/etc/inextos-release" ] || grep -qi 'inextos' "$mnt/etc/os-release" 2>/dev/null; then
+		kind="iNextOS"
+		desc=$(grep -m1 '^PRETTY_NAME=' "$mnt/etc/os-release" 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+		[ -n "$desc" ] || desc=$(head -n 1 "$mnt/etc/inextos-release" 2>/dev/null)
+		[ -n "$desc" ] || desc="iNextOS"
+	elif [ -f "$mnt/etc/debian_version" ]; then
+		kind="iNextOS"
+		ver=$(cat "$mnt/etc/debian_version" 2>/dev/null)
+		desc=$(grep -m1 '^PRETTY_NAME=' "$mnt/etc/os-release" 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+		[ -n "$desc" ] || desc="Debian ${ver:-rootfs}"
+	elif [ -f "$mnt/etc/openwrt_release" ]; then
+		kind="OpenWrt / ImmortalWrt"
+		desc=$(grep -m1 '^DISTRIB_DESCRIPTION=' "$mnt/etc/openwrt_release" 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+		[ -n "$desc" ] || desc=$(grep -m1 '^PRETTY_NAME=' "$mnt/etc/os-release" 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+		[ -n "$desc" ] || desc="OpenWrt"
+		case "$desc" in *ImmortalWrt*) kind="ImmortalWrt" ;; esac
+	else
+		cnt=$(ls -A "$mnt" 2>/dev/null | grep -v '^lost+found$' | head -n 1)
+		if [ -n "$cnt" ]; then
+			kind="未知系统"
+			desc="未识别发行版（${fstype}）"
+		else
+			kind="empty"
+			desc="空 ${fstype} 数据盘"
+		fi
+	fi
+	if [ -n "$tmpmnt" ]; then
+		umount "$tmpmnt" 2>/dev/null || true
+		rmdir "$tmpmnt" 2>/dev/null || true
+	fi
+	printf '%s|%s|%s\n' "$kind" "$(d_safe "$desc")" "$fstype"
+}
+
+# 主页仪表盘：CPU/温度/内存/eMMC/分区/已安装系统，全部只读且不访问网络
+dashboard_cmd() {
+	host=$(uci -q get system.@system[0].hostname 2>/dev/null)
+	[ -n "$host" ] || host=$(hostname 2>/dev/null)
+	rel=$(grep -m1 '^DISTRIB_DESCRIPTION=' /etc/openwrt_release 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+	[ -n "$rel" ] || rel=$(grep -m1 '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+	[ -n "$rel" ] || rel="OpenWrt"
+	up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+	[ -n "$up" ] || up=0
+	load=$(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)
+	dtmodel=""
+	[ -r /proc/device-tree/model ] && dtmodel=$(tr -d '\000' < /proc/device-tree/model 2>/dev/null)
+	[ -n "$dtmodel" ] || dtmodel=$(uname -m 2>/dev/null)
+	cpu_model=$(grep -m1 '^Hardware[[:space:]]*:' /proc/cpuinfo 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//')
+	[ -n "$cpu_model" ] || cpu_model=$(grep -m1 '^model name[[:space:]]*:' /proc/cpuinfo 2>/dev/null | sed 's/^[^:]*:[[:space:]]*//')
+	[ -n "$cpu_model" ] || cpu_model="$dtmodel"
+	cpu_count=$(grep -c '^processor[[:space:]]*:' /proc/cpuinfo 2>/dev/null)
+	[ -n "$cpu_count" ] || cpu_count=1
+
+	echo "meta|hostname|$(d_safe "$host")"
+	echo "meta|release|$(d_safe "$rel")"
+	echo "meta|kernel|$(d_safe "$(uname -r 2>/dev/null)")"
+	echo "meta|arch|$(d_safe "$(uname -m 2>/dev/null)")"
+	echo "meta|board|$(d_safe "$dtmodel")"
+	echo "meta|uptime_s|$up"
+	echo "meta|slot|$(slot_current)"
+	echo "meta|layout|$(detect_layout)"
+	echo "cpu|model|$(d_safe "$cpu_model")"
+	echo "cpu|count|$cpu_count"
+	echo "cpu|load|$(d_safe "$load")"
+
+	gov=""; freqs=""
+	for c in /sys/devices/system/cpu/cpu[0-9]*; do
+		[ -d "$c/cpufreq" ] || continue
+		[ -n "$gov" ] || gov=$(cat "$c/cpufreq/scaling_governor" 2>/dev/null)
+		f=$(cat "$c/cpufreq/scaling_cur_freq" 2>/dev/null)
+		case "$f" in ''|*[!0-9]*) ;; *) freqs="$freqs $((f / 1000))" ;; esac
+	done
+	freqs=$(echo $freqs)
+	echo "cpu|governor|$(d_safe "$gov")"
+	echo "cpu|freqs|$freqs"
+
+	temp_cpu=""
+	for tz in /sys/class/thermal/thermal_zone*; do
+		[ -d "$tz" ] || continue
+		ztype=$(cat "$tz/type" 2>/dev/null)
+		raw=$(cat "$tz/temp" 2>/dev/null)
+		case "$raw" in ''|*[!0-9-]*) continue ;; esac
+		tc=$(awk -v t="$raw" 'BEGIN { printf "%.1f", t / 1000 }')
+		echo "therm|$(d_safe "${ztype:-thermal}")|$tc"
+		if [ -z "$temp_cpu" ]; then
+			temp_cpu="$tc"
+		else
+			case "$ztype" in *cpu*|*CPU*|*soc*|*SOC*|*cluster*|*tsens*) temp_cpu="$tc" ;; esac
+		fi
+	done
+	[ -n "$temp_cpu" ] || temp_cpu=""
+	echo "cpu|temp_c|$temp_cpu"
+
+	memval() { awk -v k="$1" '$1 == k":" { print $2; exit }' /proc/meminfo 2>/dev/null; }
+	echo "mem|total_kb|$(memval MemTotal)"
+	echo "mem|available_kb|$(memval MemAvailable)"
+	echo "mem|free_kb|$(memval MemFree)"
+	echo "mem|buffers_kb|$(memval Buffers)"
+	echo "mem|cached_kb|$(memval Cached)"
+	echo "mem|swap_total_kb|$(memval SwapTotal)"
+	echo "mem|swap_free_kb|$(memval SwapFree)"
+
+	df -k / 2>/dev/null | awk 'NR == 2 { print "root|total_kb|" $2; print "root|used_kb|" $3; print "root|avail_kb|" $4 }'
+
+	eh=$(emmc_health_info)
+	life_raw=$(printf '%s\n' "$eh" | sed -n 's/.*life=\([^;]*\).*/\1/p')
+	life_a=${life_raw%% *}
+	life_b=""
+	case "$life_raw" in *" "*) life_b=${life_raw#* } ;; esac
+	pre_eol=$(printf '%s\n' "$eh" | sed -n 's/.*pre_eol=\([^;]*\).*/\1/p')
+	dmesg_err=$(printf '%s\n' "$eh" | sed -n 's/.*dmesg_errors=\([^;]*\).*/\1/p')
+	[ -n "$life_a" ] || life_a=unknown
+	[ -n "$life_b" ] || life_b=unknown
+	echo "emmc|life_a|$(d_safe "${life_a:-unknown}")"
+	echo "emmc|life_b|$(d_safe "${life_b:-unknown}")"
+	echo "emmc|pre_eol|$(d_safe "${pre_eol:-unknown}")"
+	echo "emmc|dmesg_errors|$(d_safe "${dmesg_err:-0}")"
+	emmc_sectors=$(disk_sectors)
+	echo "emmc|sectors|$emmc_sectors"
+	echo "emmc|size_gib|$(gib_from_sectors "$emmc_sectors")"
+	mmc_sys=$(for d in /sys/class/mmc_host/mmc*/mmc*:*; do [ -d "$d" ] && echo "$d" && break; done)
+	if [ -n "$mmc_sys" ]; then
+		echo "emmc|name|$(d_safe "$(cat "$mmc_sys/name" 2>/dev/null)")"
+		echo "emmc|manfid|$(d_safe "$(cat "$mmc_sys/manfid" 2>/dev/null)")"
+		echo "emmc|serial|$(d_safe "$(cat "$mmc_sys/serial" 2>/dev/null)")"
+	fi
+
+	slot=$(slot_current)
+	n=1
+	while [ "$n" -le 29 ]; do
+		szsys="/sys/class/block/mmcblk0p$n/size"
+		if [ -r "$szsys" ]; then
+			sec=$(cat "$szsys" 2>/dev/null)
+			case "$sec" in ''|*[!0-9]*) sec=0 ;; esac
+			bytes=$((sec * 512))
+			ue="/sys/class/block/mmcblk0p$n/uevent"
+			name=$(sed -n 's/^PARTNAME=//p' "$ue" 2>/dev/null | head -n 1)
+			[ -n "$name" ] || name="p$n"
+			dev="/dev/mmcblk0p$n"
+			fstype=$(blkid -o value -s TYPE "$dev" 2>/dev/null | head -n 1)
+			label=$(blkid -o value -s LABEL "$dev" 2>/dev/null | head -n 1)
+			role=""
+			case "$n" in
+				16) role="槽 A 内核"; [ -n "$fstype" ] || { kernel_valid mmcblk0p16 && fstype="FIT/uImage"; } ;;
+				17) role="槽 B 内核"; [ -n "$fstype" ] || { kernel_valid mmcblk0p17 && fstype="FIT/uImage"; } ;;
+				18) role="槽 A rootfs（普通固件）" ;;
+				27) role="槽 B 过渡 rootfs" ;;
+				28) role="下载 / 数据区" ;;
+				29) role="数据盘 / iNextOS rootfs" ;;
+			esac
+			mnt=$(awk -v d="$dev" '$1 == d { print $2; exit }' /proc/mounts 2>/dev/null)
+			used=""; total=""
+			if [ -n "$mnt" ]; then
+				set -- $(df -k "$mnt" 2>/dev/null | awk 'NR == 2 { print $2, $3 }')
+				total="$1"; used="$2"
+			elif [ "$n" = "27" ] && [ "$slot" = "B" ]; then
+				mnt="/"
+				set -- $(df -k / 2>/dev/null | awk 'NR == 2 { print $2, $3 }')
+				total="$1"; used="$2"
+			fi
+			echo "part|$n|$(d_safe "$name")|$bytes|$(d_safe "$fstype")|$(d_safe "$label")|$(d_safe "$mnt")|${used:-}|${total:-}|$(d_safe "$role")"
+		fi
+		n=$((n + 1))
+	done
+
+	# 已安装系统（只读探测，不修改分区）
+	b_ok=0
+	kernel_valid mmcblk0p17 && fs_valid mmcblk0p27 && b_ok=1
+	if [ "$b_ok" = 1 ]; then
+		b_state="installed"; [ "$slot" = "B" ] && b_state="current"
+		echo "system|B|过渡固件 · Bootdeck|$b_state|$(d_safe "$rel · Linux $(uname -r 2>/dev/null)")|p17 + p27"
+	else
+		echo "system|B|过渡固件 · Bootdeck|missing|$(d_safe "p17 内核或 p27 rootfs 校验失败")|p17 + p27"
+	fi
+
+	a_any=0
+	p29_os=""
+	[ -b /dev/mmcblk0p29 ] && p29_os=$(probe_rootfs_os mmcblk0p29)
+	if [ -n "$p29_os" ]; then
+		p29_kind=${p29_os%%|*}
+		p29_rest=${p29_os#*|}
+		p29_desc=${p29_rest%%|*}
+		case "$p29_kind" in
+			empty)
+				echo "system|DATA|p29 数据盘|empty|$(d_safe "${p29_desc:-空 ext4 数据盘}")|p29"
+				;;
+			unknown)
+				a_any=1
+				p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
+				if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
+				echo "system|A|p29 rootfs（未识别）|$st|$(d_safe "$p29_desc")|p16 + p29"
+				;;
+			*)
+				a_any=1
+				p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
+				if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
+				echo "system|A|$p29_kind（p29）|$st|$(d_safe "$p29_desc")|p16 + p29"
+				;;
+		esac
+	elif [ -b /dev/mmcblk0p29 ]; then
+		fst29=$(blkid -o value -s TYPE /dev/mmcblk0p29 2>/dev/null | head -n 1)
+		if [ -z "$fst29" ]; then
+			echo "system|DATA|p29 数据盘|empty|raw 未格式化（未安装 iNextOS）|p29"
+		else
+			echo "system|DATA|p29 数据盘|empty|${fst29}（未识别系统）|p29"
+		fi
+	fi
+
+	p18_os=""
+	[ -b /dev/mmcblk0p18 ] && p18_os=$(probe_rootfs_os mmcblk0p18)
+	if [ -n "$p18_os" ]; then
+		p18_kind=${p18_os%%|*}
+		p18_rest=${p18_os#*|}
+		p18_desc=${p18_rest%%|*}
+		case "$p18_kind" in
+			empty)
+				echo "system|A|p18 rootfs（槽 A）|empty|$(d_safe "空 ext4（未安装普通固件）")|p18"
+				;;
+			*)
+				a_any=1
+				p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
+				if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
+				echo "system|A|$p18_kind（p18）|$st|$(d_safe "$p18_desc")|p16 + p18"
+				;;
+		esac
+	elif [ -b /dev/mmcblk0p18 ]; then
+		fst18=$(blkid -o value -s TYPE /dev/mmcblk0p18 2>/dev/null | head -n 1)
+		if [ -n "$fst18" ]; then
+			a_any=1
+			p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
+			if [ "$p16ok" = 1 ]; then st="installed"; else st="incomplete"; fi
+			echo "system|A|p18 rootfs（槽 A）|$st|$(d_safe "$fst18（无法读取系统信息）")|p16 + p18"
+		fi
+	fi
+	if [ "$a_any" = 0 ]; then
+		echo "system|A|槽 A 尚未安装系统|empty|p18 与 p29 均未检测到目标系统|p16 + p18 / p29"
+	fi
+}
+
 unmount_partition() {
 	part="$1"; i=0
 	while [ "$i" -lt 5 ]; do
@@ -1422,6 +1688,7 @@ validate_sys_arg() {
 case "$1" in
 	status) status_cmd ;;
 	quick-status) quick_status_cmd ;;
+	dashboard) dashboard_cmd ;;
 	refresh-tags) refresh_tags ;;
 	tasks) tasks_cmd ;;
 	log) tail -n 120 "$LOG" 2>/dev/null || true ;;

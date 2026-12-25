@@ -1,14 +1,18 @@
 {
 	"luci-app-fwinstaller": {
-		"description": "AX1800 Pro transition firmware installer: write adaptive GPT and flash iNextOS/IMWrt releases",
+		"description": "AX1800 Pro Bootdeck home dashboard and transition firmware installer: read system status and flash iNextOS/IMWrt releases",
 		"read": {
 			"file": {
-				"/usr/sbin/fwinstaller": [ "exec" ]
+				"/usr/sbin/fwinstaller": [
+					"exec"
+				]
 			}
 		},
 		"write": {
 			"file": {
-				"/usr/sbin/fwinstaller": [ "exec" ]
+				"/usr/sbin/fwinstaller": [
+					"exec"
+				]
 			}
 		}
 	}

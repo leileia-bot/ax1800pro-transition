@@ -123,6 +123,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 ```sh
 /usr/sbin/fwinstaller status
+/usr/sbin/fwinstaller dashboard                         # 主页只读状态数据（CPU/温度/内存/eMMC/分区/系统）
 /usr/sbin/fwinstaller preflight inextos-mainline [tag]   # 安装前预检
 /usr/sbin/fwinstaller gpt inextos
 # 手动 reboot 回到过渡固件
@@ -154,7 +155,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
 - 安装 iNextOS / IMWrt 前会先尝试备份旧配置并格式化 p28、p29；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
 - 过渡固件启动后由 `S99p29-automount` 检查 p29：已有有效文件系统则自动挂载到 `/mnt/mmcblk0p29`，仍为 raw 时跳过并记录日志，不自动格式化。
-- 内置自研 **Bootdeck** 恢复主题（`package/luci-theme-bootdeck`，不依赖上游主题包，也不集成 Vantage）：深色 bootloader 控制台外观，桌面左侧固定导航 + 可折叠分类菜单（记忆折叠状态，当前页所在分类自动展开）+ 固定底部「安装系统 / 重启设备」，移动端抽屉菜单 + 底部快捷栏（概览 / 安装系统 / 网络 / 重启），顶栏通过轻量 `fwinstaller quick-status` 实时显示当前启动槽（兼容 PARTUUID 根设备），独立登录页，支持深色 / 浅色 / 跟随系统切换。
+- 内置自研 **Bootdeck** 恢复主题（`package/luci-theme-bootdeck`，不依赖上游主题包，也不集成 Vantage）：深色 bootloader 控制台外观，桌面左侧固定导航 + 可折叠分类菜单（首次进入默认全部折叠，只记忆用户手动展开过的分类）+ 固定底部「安装系统 / 重启设备」，移动端抽屉菜单 + 底部快捷栏（主页 / 安装系统 / 网络 / 重启），顶栏通过轻量 `fwinstaller quick-status` 实时显示当前启动槽（兼容 PARTUUID 根设备），独立登录页，支持深色 / 浅色 / 跟随系统切换；LuCI 轮询「刷新中」提示固定显示在顶栏下方，不再遮挡右上角主题/退出按钮。
 - `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`；Bootdeck 主题随仓库本地构建，不再从上游覆盖；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro.manifest`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`（构建配置未启用 initramfs，不发布 initramfs.itb）。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
 
@@ -166,6 +167,8 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 实际设备上由过渡固件安装器调用 `fwgpt adjust`，或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制。
 
 ## Bootdeck 恢复控制台与启动槽控制
+
+- **主页（`admin/home`）**：Bootdeck 新增系统主页，直接集成在 `luci-app-fwinstaller` 中，无额外插件依赖（`e2fsprogs + blkid + kmod-fs-ext4` 已随安装器打包）。数据来自只读的 `fwinstaller dashboard`（不联网、不写分区）：显示当前启动槽/GPT/运行时间、CPU 型号/核心/负载/调频/温度、内存与根文件系统占用、eMMC Life Time/Pre-EOL/dmesg 报错与容量、eMMC 已安装系统（槽 B 过渡固件、槽 A p18 普通固件、p29 iNextOS/空数据盘），以及 p1–p29 完整分区表（名称、容量、文件系统、挂载与占用）；页面每 10 秒自动刷新，也可手动刷新。
 
 > 「固件安装器」的 iNextOS 系列只保留 **iNextOS 主线测试版**（`leileia-bot/ax1800pro-iNextOS`），使用 p28/p29 布局，只写 p16+p29 并保留槽 B（p27 过渡固件）。
 
