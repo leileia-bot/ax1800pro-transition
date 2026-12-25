@@ -828,8 +828,8 @@ input[type="checkbox"]:checked::after, input[type="radio"]:checked::after { bord
 
 .table, .cbi-section-table { width: 100%; border-collapse: collapse; }
 .table { display: table; overflow: visible; background: transparent; border: 0; }
-.table .tr { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--bd-border); background: transparent; }
-.table .tr:last-child { border-bottom: 0; }
+.table .tr { display: table-row; background: transparent; }
+.table .tr:last-child > .td, .table .tr:last-child > .th { border-bottom: 0; }
 .table .td, .table .th { padding: 10px 8px; color: var(--bd-text-2); font-size: 12.5px; }
 .table .th, .table .tr.table-titles { color: var(--bd-text); font-weight: 650; background: var(--bd-surface-2); }
 .cbi-section-table-titles, .cbi-section-table-row { border-radius: var(--bd-radius-xs); }
@@ -1736,4 +1736,14 @@ html[data-bd-mode="light"] .bdh-table td { border-bottom-color: rgba(8, 30, 45, 
 
 @media (max-width: 420px) {
 	.bdh-stat-grid { grid-template-columns: 1fr; }
+}
+
+
+/* Keep GridSection tables inside their card on narrow screens instead of
+   letting the action column overflow past the viewport. */
+@media (max-width: 760px) {
+	.table.cbi-section-table .td.cbi-section-table-cell { white-space: normal; }
+	.table.cbi-section-table .td.cbi-section-actions { width: auto !important; min-width: 0 !important; }
+	.table.cbi-section-table .td.cbi-section-actions > * { flex-wrap: wrap; justify-content: flex-end; }
+	.table.cbi-section-table .td.cbi-section-actions > * > * { flex: 0 1 auto; }
 }
