@@ -55,6 +55,19 @@ jobs:
           git -C /tmp/uboot-src checkout -q FETCH_HEAD
           cd /tmp/uboot-src
           patch -p1 --batch < "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch"
+          cp "${GITHUB_WORKSPACE}/uboot/fsdata/bootslot.js" u-boot-2016/failsafe/fsdata/bootslot.js
+          cat "${GITHUB_WORKSPACE}/uboot/fsdata/layout.css" >> u-boot-2016/failsafe/fsdata/style.css
+          python3 - <<'PY'
+          from pathlib import Path
+          fsdata = Path('u-boot-2016/failsafe/fsdata')
+          for page in fsdata.glob('*.html'):
+              data = page.read_bytes()
+              if b'/bootslot.js' not in data and b'</head>' in data:
+                  page.write_bytes(data.replace(b'</head>', b"<script src='/bootslot.js'></script></head>", 1))
+          PY
+          grep -q 'bootslot.js' u-boot-2016/failsafe/fsdata/index.html
+          grep -q 'bootslot.js' u-boot-2016/failsafe/fsdata/backup.html
+          grep -q 'bootslot.js' u-boot-2016/failsafe/fsdata/webterm.html
           grep -q 'failsafe_target_slot' u-boot-2016/board/qca/arm/common/failsafe.c
           grep -q 'failsafe_target_slot' u-boot-2016/failsafe/modules/upgrade.c
           grep -q '/bootslot' u-boot-2016/failsafe/modules/misc.c
@@ -62,9 +75,14 @@ jobs:
           ! grep -q 'bootargs = "rootfsname=rootfs gpt"' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
           grep -q 'if (ret != CMD_RET_SUCCESS)' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
           grep -q 'read_bootconfig_and_write_back_if_needed' u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
-          test -f u-boot-2016/failsafe/fsdata/bootslot.js
+          test -s u-boot-2016/failsafe/fsdata/bootslot.js
+          grep -q 'uboot-topbar' u-boot-2016/failsafe/fsdata/bootslot.js
+          grep -q 'uboot-slot-option' u-boot-2016/failsafe/fsdata/bootslot.js
+          grep -q 'Web Failsafe layout refresh' u-boot-2016/failsafe/fsdata/style.css
+          grep -q 'grid-template-columns: repeat(12' u-boot-2016/failsafe/fsdata/style.css
           node --check u-boot-2016/failsafe/fsdata/bootslot.js
           echo "U-Boot base: ${UBOOT_COMMIT}"
+          echo "Web UI: layout.css appended, bootslot.js overridden"
           echo "patched files:";git status --short
 
       - name: Build ipq60xx jdcloud_re-ss-01
@@ -105,6 +123,8 @@ jobs:
           BIN_NAME="uboot-${PLATFORM}-${DEVICE}-dualboot-${BUILD_TS}.bin"
           cp "${BIN_PATH}" "release/${BIN_NAME}"
           cp "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch" release/uboot-dualboot.patch
+          cp "${GITHUB_WORKSPACE}/uboot/fsdata/layout.css" release/uboot-web-ui-layout.css
+          cp "${GITHUB_WORKSPACE}/uboot/fsdata/bootslot.js" release/uboot-web-ui-bootslot.js
           {
             echo "name=AX1800 Pro dual-boot U-Boot"
             echo "device=${DEVICE}"
@@ -117,12 +137,12 @@ jobs:
             echo "unpadded_size=${ORIG_SIZE}"
             echo "slot_a=0:HLOS + rootfs (p16)"
             echo "slot_b=0:HLOS_1 + rootfs_1 (p17 + p27)"
-            echo "web_ui=/bootslot + firmware target slot + slot switch buttons"
+            echo "web_ui=layout refresh: topbar + sidebar + sysinfo dashboard grid + firmware 8/4 workbench + redesigned dual-boot slot card"
             echo "gpt=auto-adjust p29 end to actual eMMC capacity; write primary GPT (LBA0-33) + backup GPT (N-33..N-1)"
             echo "gpt_capacity=64G / 128G / 256G adaptive"
             echo "build_run=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           } > release/uboot-build-info.txt
-          (cd release && sha256sum *.bin *.patch uboot-build-info.txt > sha256sums.txt)
+          (cd release && sha256sum *.bin *.patch *.css *.js uboot-build-info.txt > sha256sums.txt)
           ls -lh release
           cat release/uboot-build-info.txt
           cat release/sha256sums.txt
@@ -142,7 +162,8 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ60xx）双启动 U-Boot（Web failsafe）
 
-          - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\`
+          - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\`，并追加 \`uboot-web-ui-layout.css\` / 覆盖 \`uboot-web-ui-bootslot.js\`
+          - **Web failsafe 重排版**：新增顶部状态栏与深色侧栏；系统信息改为 12 列仪表盘（设备信息 / 存储信息并排双卡、双启动卡片、分区表通栏）；固件上传改为左 8 / 右 4 工作台布局（上传卡 + 警告侧栏）；「U-Boot 双启动」卡片重构为槽 A/B 双选项卡 + 当前槽高亮 + 刷写目标区块；保留原有所有功能与接口。
           - **必须与 GPT 成对使用（二者是一套的）**：本 U-Boot 按 p29 索引适配当前 \`gpt-ax1800pro-*\` 布局（p18 rootfs / p27 rootfs_1 1GiB / p28 UserData 3GiB / p29 自适应）；不要配旧 GPT 或旧版 U-Boot，更新 GPT 时必须同步更新 U-Boot。
           - 新增 Web failsafe「U-Boot 双启动」卡片：
             1) 显示当前启动槽，可切换槽 A（p16）/ 槽 B（p17）；

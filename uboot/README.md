@@ -1,7 +1,7 @@
 # AX1800 Pro 双启动 U-Boot
 
 上游：`chenxin527/uboot-qsdk12.5-build`，固定提交 `9ce315735ac88fd0a7c7697bc527a8616ed0a972`。
-补丁：`patches/0001-failsafe-dual-boot-slot.patch`，由 `.github/workflows/build-uboot.yml` 自动构建并发布。
+补丁：`patches/0001-failsafe-dual-boot-slot.patch`，前端覆盖文件：`fsdata/layout.css`、`fsdata/bootslot.js`，由 `.github/workflows/build-uboot.yml` 自动构建并发布。
 
 ## U-Boot 与 GPT 必须成对使用
 
@@ -13,9 +13,13 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 
 ## Web failsafe 增强
 
-固件刷写页新增“U-Boot 双启动”卡片：
+新版 Web failsafe 重排版（`fsdata/layout.css` 追加到上游 `style.css`，`fsdata/bootslot.js` 覆盖补丁版本，均支持浅/深色主题与移动端）：
 
-- 显示当前启动槽，可在槽 A（p16）与槽 B（p17）之间切换；接口为 `GET/POST /bootslot`，写入 `bootconfig set firmware 0/1`。
+- 顶部新增 sticky 状态栏（AX1800 Pro · U-Boot Web Failsafe），侧栏改为深色导航，卡片统一圆角、柔和阴影与层级标题。
+- 系统信息页改为 12 列仪表盘布局：设备信息与存储信息并排双卡，键值行变为信息块，分区表独立通栏；桌面端更紧凑、移动端自动回落为单列。
+- 固件/ART/CDT/PTABLE/SIMG/Initramfs/MIBIB 上传页改为 8/4 工作台布局：左侧上传卡，右侧警告侧栏（<=1100px 自动单列）；拖拽区与按钮重新设计。
+- 固件刷写页与系统信息页的「U-Boot 双启动」卡片重构为槽 A/B 双选项卡 + 当前槽高亮 + 刷写目标区块：
+  - 显示当前启动槽，可在槽 A（p16）与槽 B（p17）之间切换；接口为 `GET/POST /bootslot`，写入 `bootconfig set firmware 0/1`。
 - BOOTCONFIG 损坏、缺失或缺少 `0:HLOS`/`rootfs`/`0:WIFIFW` 条目时，切槽或刷写固件会自动重建默认 bootconfig 并同步主/备分区；若 SBL 未把有效配置加载到 SMEM，`bootipq` 会回退读取 eMMC BOOTCONFIG。
 - 上传 firmware 时可选刷写目标：
   - 槽 A：写 `0:HLOS` + `rootfs`，绑定 `bootconfig set firmware 0`；
@@ -23,7 +27,7 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 - 刷写目标槽用途：**槽 A（p16+p18）给普通固件 / IMWrt；槽 B（p17+p27）只给过渡固件**。普通固件请选槽 A；目前槽 B 仅拒绝 JDCloud 官方多分区固件（`FW_TYPE_JDCLOUD`），普通 FIT/Sysupgrade 固件误选槽 B 仍会写入 p17+p27 并覆盖过渡固件，页面已加说明提示。
 - 上传 GPT 时自动按本机 eMMC 实际容量适配过渡 GPT 模板：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA（N-34），同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
 - 首页（sysinfo）也显示当前槽与切换按钮。
-- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 503KiB（640KiB 槽）。
+- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本与排版样式约 9KiB（gzip），U-Boot 未填充体积约 509KiB（640KiB 槽，余量仍超过 120KiB）。
 
 ## 启动链核对与兜底
 
@@ -63,6 +67,8 @@ git clone https://github.com/chenxin527/uboot-qsdk12.5-build.git
 cd uboot-qsdk12.5-build
 git checkout 9ce315735ac88fd0a7c7697bc527a8616ed0a972
 patch -p1 < /path/to/0001-failsafe-dual-boot-slot.patch
+cp /path/to/uboot/fsdata/bootslot.js u-boot-2016/failsafe/fsdata/bootslot.js
+cat /path/to/uboot/fsdata/layout.css >> u-boot-2016/failsafe/fsdata/style.css
 ./build.sh build jdcloud_re-ss-01
 ```
 
