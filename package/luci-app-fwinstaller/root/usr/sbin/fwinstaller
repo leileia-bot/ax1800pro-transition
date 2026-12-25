@@ -122,42 +122,24 @@ p29_size() { cat /sys/class/block/mmcblk0p29/size 2>/dev/null || echo 0; }
 part_start() { cat "/sys/class/block/$1/start" 2>/dev/null || echo 0; }
 
 github_url() {
-	url="$1"
-	mirror=""
-	if [ -f "$CONF" ]; then
-		mirror=$(sed -n "s/^GITHUB_MIRROR=['\"]\\(.*\\)['\"]$/\\1/p" "$CONF" 2>/dev/null | head -1)
-	fi
-	case "$mirror" in
-		http://*|https://*)
-			printf '%s%s\n' "${mirror%/}/" "$url"
-			;;
-		*)
-			printf '%s\n' "$url"
-			;;
-	esac
+	# 固定使用 GitHub 直连，不再接受自定义镜像前缀
+	printf '%s\n' "$1"
 }
 
 conf_mirror() {
-	[ -f "$CONF" ] || { echo ""; return; }
-	sed -n "s/^GITHUB_MIRROR=['\"]\\(.*\\)['\"]$/\\1/p" "$CONF" 2>/dev/null | head -1
+	# 镜像已禁用；保留函数供状态输出兼容
+	printf ''
 }
 
 set_mirror_cmd() {
-	prefix="$1"
-	if [ -z "$prefix" ]; then
-		rm -f "$CONF"
-		rm -rf "$TAGDIR" 2>/dev/null || true
-		echo "已清除下载镜像前缀，恢复直连 GitHub"
-		return 0
-	fi
-	case "$prefix" in
-		http://*|https://*) ;;
-		*) echo "错误: 镜像前缀必须以 http:// 或 https:// 开头"; return 2 ;;
-	esac
-	printf '%s\n' "$prefix" | grep -Eq '^[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$' || { echo "错误: 镜像前缀包含非法字符"; return 2; }
-	printf "GITHUB_MIRROR='%s'\n" "$prefix" > "$CONF" || { echo "错误: 写入 $CONF 失败"; return 1; }
+	# 兼容旧命令：清掉旧镜像配置与路径缓存；不再允许设置镜像
+	rm -f "$CONF"
 	rm -rf "$TAGDIR" 2>/dev/null || true
-	echo "已保存下载镜像前缀: $prefix"
+	if [ -n "$1" ]; then
+		echo "错误: 已禁用下载镜像，仅允许 GitHub 直连"
+		return 2
+	fi
+	echo "下载固定使用 GitHub 直连"
 }
 
 human_bytes() {
@@ -277,7 +259,7 @@ resolve_target() {
 			REPO=leileia-bot/ax1800pro-IMWrt
 			if [ -z "$rtag" ] || [ "$rtag" = latest ]; then
 				rtag=$(imwrt_latest_tag_for "$VARIANT")
-				[ -n "$rtag" ] || { RESOLVE_ERR="连接 GitHub 超时，无法获取 IMWrt $VLABEL 最新 Release tag（直连与镜像均失败）"; return 1; }
+				[ -n "$rtag" ] || { RESOLVE_ERR="连接 GitHub 超时，无法获取 IMWrt $VLABEL 最新 Release tag（仅允许 GitHub 直连）"; return 1; }
 			fi
 			printf '%s\n' "$rtag" | grep -Eq "^${VARIANT}-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]$" \
 				|| { RESOLVE_ERR="IMWrt tag 与变体不匹配: $rtag"; return 1; }
@@ -495,19 +477,9 @@ save_route_for() {
 	fi
 }
 
-# 生成 GitHub URL 访问候选：自定义镜像 -> 上次可用路径 -> 直连 -> 内置公共镜像
+# 生成 GitHub URL 访问候选：只允许 GitHub 直连，不使用任何镜像
 url_candidates() {
-	uc_url="$1"
-	uc_mirror=$(conf_mirror)
-	[ -n "$uc_mirror" ] && printf '%s\n' "${uc_mirror%/}/$uc_url"
-	uc_route=$(saved_route)
-	if [ -n "$uc_route" ]; then
-		if [ "$uc_route" = direct ]; then printf '%s\n' "$uc_url"; else printf '%s\n' "${uc_route%/}/$uc_url"; fi
-	fi
-	printf '%s\n' "$uc_url"
-	for uc_base in https://gh-proxy.org https://gh-proxy.com https://ghproxy.net; do
-		printf '%s\n' "$uc_base/$uc_url"
-	done
+	printf '%s\n' "$1"
 }
 
 # 探测某个 GitHub 资源 URL，选出第一个可达地址；结果写入 PICK_URL / PICK_LEN
@@ -583,7 +555,7 @@ latest_tag() {
 		tag_state_write "$TAG_META_INX" ok ""
 		printf '%s\n' "$tag"
 	else
-		tag_state_write "$TAG_META_INX" timeout "连接 GitHub 超时（直连与镜像均失败）"
+		tag_state_write "$TAG_META_INX" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
 		return 1
 	fi
 }
@@ -600,13 +572,13 @@ latest_imwrt_tags() {
 		cache_put "$cache" "$tags"
 		yes=$(printf '%s\n' "$tags" | sed -n 's/^yes=//p' | head -1)
 		no=$(printf '%s\n' "$tags" | sed -n 's/^no=//p' | head -1)
-		if [ -n "$yes" ]; then tag_state_write "$TAG_META_YES" ok ""; else tag_state_write "$TAG_META_YES" timeout "连接 GitHub 超时（直连与镜像均失败）"; fi
-		if [ -n "$no" ]; then tag_state_write "$TAG_META_NO" ok ""; else tag_state_write "$TAG_META_NO" timeout "连接 GitHub 超时（直连与镜像均失败）"; fi
+		if [ -n "$yes" ]; then tag_state_write "$TAG_META_YES" ok ""; else tag_state_write "$TAG_META_YES" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"; fi
+		if [ -n "$no" ]; then tag_state_write "$TAG_META_NO" ok ""; else tag_state_write "$TAG_META_NO" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"; fi
 		printf '%s\n' "$tags"
 		return 0
 	else
-		tag_state_write "$TAG_META_YES" timeout "连接 GitHub 超时（直连与镜像均失败）"
-		tag_state_write "$TAG_META_NO" timeout "连接 GitHub 超时（直连与镜像均失败）"
+		tag_state_write "$TAG_META_YES" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
+		tag_state_write "$TAG_META_NO" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
 		return 1
 	fi
 }
@@ -635,15 +607,15 @@ refresh_tags_worker() {
 		cache_put "$TAGDIR/leileia-bot_ax1800pro-iNextOS.tag" "$rt_inx"
 		tag_state_write "$TAG_META_INX" ok ""
 	else
-		tag_state_write "$TAG_META_INX" timeout "连接 GitHub 超时（直连与镜像均失败）"
+		tag_state_write "$TAG_META_INX" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
 	fi
 	rt_yes=$(printf '%s\n' "$rt_imwrt" | sed -n 's/^yes=//p' | head -1)
 	rt_no=$(printf '%s\n' "$rt_imwrt" | sed -n 's/^no=//p' | head -1)
 	if [ -n "$rt_yes" ] || [ -n "$rt_no" ]; then
 		cache_put "$TAGDIR/imwrt.tags" "yes=$rt_yes" "no=$rt_no"
 	fi
-	if [ -n "$rt_yes" ]; then tag_state_write "$TAG_META_YES" ok ""; else tag_state_write "$TAG_META_YES" timeout "连接 GitHub 超时（直连与镜像均失败）"; fi
-	if [ -n "$rt_no" ]; then tag_state_write "$TAG_META_NO" ok ""; else tag_state_write "$TAG_META_NO" timeout "连接 GitHub 超时（直连与镜像均失败）"; fi
+	if [ -n "$rt_yes" ]; then tag_state_write "$TAG_META_YES" ok ""; else tag_state_write "$TAG_META_YES" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"; fi
+	if [ -n "$rt_no" ]; then tag_state_write "$TAG_META_NO" ok ""; else tag_state_write "$TAG_META_NO" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"; fi
 }
 
 start_tag_fetch_worker() {
@@ -696,7 +668,7 @@ status_cmd() {
 	if slot_check_reason 0 >/dev/null 2>&1; then echo "slot_a_ok=1"; else echo "slot_a_ok=0"; fi
 	if slot_check_reason 1 >/dev/null 2>&1; then echo "slot_b_ok=1"; else echo "slot_b_ok=0"; fi
 	echo "emmc_health=$(emmc_health_info)"
-	echo "mirror=$(conf_mirror)"
+	echo "mirror="
 	echo "inextos_gpt_ready=1"
 	if [ "$layout" = legacy ]; then
 		echo "inextos_supported=1"
@@ -1151,10 +1123,10 @@ download_file() {
 	f="$1"; url="$2"; tid="$3"
 	part="$WORK/$f.part"
 	rm -f "$WORK/$f"
-	task_add "$tid" "下载 $f" "探测 GitHub 直连/镜像路径…"
+	task_add "$tid" "下载 $f" "探测 GitHub 直连…"
 	if ! github_pick_url "$url"; then
-		task_set "$tid" failed -1 0 0 0 "连接 GitHub 超时（直连与镜像均失败）"
-		fail "连接 GitHub 超时，无法下载 $f（已尝试直连与镜像）"
+		task_set "$tid" failed -1 0 0 0 "连接 GitHub 超时（仅允许 GitHub 直连）"
+		fail "连接 GitHub 超时，无法下载 $f（仅允许 GitHub 直连）"
 	fi
 	remote="$PICK_URL"; total="$PICK_LEN"
 	if [ -s "$part" ]; then
@@ -1187,11 +1159,11 @@ download_file() {
 	cur=0; [ -f "$part" ] && cur=$(wc -c < "$part" 2>/dev/null || echo 0)
 	if [ "$rc" -ne 0 ]; then
 		if [ "$rc" -eq 28 ]; then
-			task_set "$tid" failed -1 "$cur" "$total" 0 "下载超时（curl 退出码 28；已尝试直连与镜像）"
-			fail "下载 $f 超时（已尝试直连与镜像）"
+			task_set "$tid" failed -1 "$cur" "$total" 0 "下载超时（curl 退出码 28；仅允许 GitHub 直连）"
+			fail "下载 $f 超时（仅允许 GitHub 直连）"
 		else
-			task_set "$tid" failed -1 "$cur" "$total" 0 "下载失败（curl 退出码 $rc；已尝试直连与镜像）"
-			fail "下载 $f 失败（curl 退出码 $rc；已尝试直连与镜像）"
+			task_set "$tid" failed -1 "$cur" "$total" 0 "下载失败（curl 退出码 $rc；仅允许 GitHub 直连）"
+			fail "下载 $f 失败（curl 退出码 $rc；仅允许 GitHub 直连）"
 		fi
 	fi
 	mv "$part" "$WORK/$f" || { task_set "$tid" failed -1 "$cur" "$total" 0 "保存下载文件失败"; fail "保存 $f 失败"; }
@@ -1226,14 +1198,10 @@ preflight_check_asset() {
 	if github_pick_url "$pa_url"; then
 		pa_sz=""
 		[ "${PICK_LEN:-0}" -gt 0 ] && pa_sz="（$(human_bytes "$PICK_LEN")）"
-		if [ "$PICK_URL" = "$pa_url" ]; then
-			echo "[OK] $pa_label：$pa_asset${pa_sz}（直连可达）"
-		else
-			echo "[OK] $pa_label：$pa_asset${pa_sz}（镜像可达）"
-		fi
+		echo "[OK] $pa_label：$pa_asset${pa_sz}（直连可达）"
 		return 0
 	fi
-	echo "[FAIL] $pa_label：$pa_asset 无法访问（连接 GitHub 超时，直连与镜像均失败）"
+	echo "[FAIL] $pa_label：$pa_asset 无法访问（连接 GitHub 超时，仅允许 GitHub 直连）"
 	PF_OK=0
 	return 1
 }
@@ -1729,7 +1697,7 @@ download_openwrt_remote() {
 	case "$do_url" in https://github.com/*|http://github.com/*) do_gh=1 ;; esac
 	if [ "$do_gh" = 1 ]; then
 		if ! github_pick_url "$do_url"; then
-			task_set "$do_tid" failed -1 0 0 0 "连接 GitHub 超时（直连与镜像均失败）"
+			task_set "$do_tid" failed -1 0 0 0 "连接 GitHub 超时（仅允许 GitHub 直连）"
 			return 28
 		fi
 		do_remote="$PICK_URL"; do_total="$PICK_LEN"

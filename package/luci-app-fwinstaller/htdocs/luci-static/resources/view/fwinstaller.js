@@ -10,7 +10,7 @@
  * The page is arranged like a recovery bootloader:
  *   1. System install deck (iNextOS / IMWrt / generic OpenWrt)
  *   2. Boot slot deck (slot A / slot B)
- *   3. Maintenance deck (progress, logs, backups, mirror)
+ *   3. Maintenance deck (progress, logs, backups)
  *
  * All backend commands and status/task formats are unchanged.
  */
@@ -1189,24 +1189,13 @@ return view.extend({
 				E('div', { 'class': 'rcf-card-actions' }, [ btnRestoreInx, btnRestoreImwrt ])
 			]);
 
-			mirrorInput = E('input', {
-				'type': 'text',
-				'class': 'rcf-input',
-				'placeholder': 'https://example-mirror/',
-				'autocomplete': 'off',
-				'aria-label': 'GitHub 下载镜像前缀'
-			});
-			mirrorInput.addEventListener('input', function() { mirrorInput.dataset.edited = '1'; });
-			btnSaveMirror = E('button', { 'type': 'button', 'class': 'rcf-btn primary small', 'click': saveMirror }, [ '保存镜像前缀' ]);
+			mirrorInput = null;
+			btnSaveMirror = null;
 			var settingsCard = E('section', { 'class': 'rcf-card' }, [
 				E('div', { 'class': 'rcf-card-head' }, [
-					E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '下载与维护设置' ]) ])
+					E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '下载连接' ]) ])
 				]),
-				nodeText('p', 'rcf-card-desc', '镜像前缀会作为完整 GitHub URL 的前置代理（例如 https://ghproxy.net/）。清空并保存 = 直连 GitHub。仅影响之后的下载任务。'),
-				E('div', { 'class': 'rcf-stack' }, [
-					nodeText('label', 'rcf-field-label', '下载镜像前缀'),
-					E('div', { 'class': 'rcf-input-row' }, [ mirrorInput, btnSaveMirror ])
-				])
+				nodeText('p', 'rcf-card-desc', '固定使用 GitHub 直连下载（https://github.com/...），不使用镜像前缀，也不会自动回退到公共镜像。')
 			]);
 
 			return E('div', { 'class': 'rcf-panel', 'data-panel': 'maint', hidden: true }, [

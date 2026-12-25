@@ -137,7 +137,6 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 /usr/sbin/fwinstaller start-kmod-only imwrt-yes [tag]
 /usr/sbin/fwinstaller history | backups
 /usr/sbin/fwinstaller restore-config inextos    # 恢复 p28 最新配置备份
-/usr/sbin/fwinstaller set-mirror https://ghproxy.example/
 # iNextOS：手动 reboot 进入目标系统；IMWrt：直接写入 p16+p18 后自动重启
 ```
 
@@ -181,21 +180,21 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - **顶部状态总览**：显示当前启动槽、GPT 布局、过渡内核版本、eMMC 寿命/Pre-EOL/dmesg 报错，以及槽 A / 槽 B 校验状态；GPT 未初始化时顶部提示栏直接提供「刷入兼容 GPT」，已就绪时折叠为「重写兼容 GPT」。
 - **系统安装**：iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO（并排双变体）、普通 OpenWrt / ImmortalWrt 卡片；每张卡片直接显示 Git 当前最新固件名称与构建时间（从最新 Release 标签解析）并保留「预检」「刷入此版本 / 刷入槽 A 并重启」；因每个发布家族只保留最新一版固件，不再提供版本标签输入框与本地目录离线安装，iNextOS / IMWrt 均从 GitHub 最新 Release 拉取安装（顶部「刷新 Git 信息」用于刷新标签缓存）；iNextOS 卡片保留仅更新内核 + 模块的局部升级，IMWrt 不再提供单独的 kmod 局部升级入口。普通 OpenWrt / ImmortalWrt 卡片支持浏览器直接上传本地固件，或填写 http/https 网址由路由器下载固件后写入槽 A（支持 `sysupgrade` tar 与 `factory.bin`）。系统 → 备份与更新页面的标准「更新固件」入口已禁用并替换为提示：更新过渡固件请在 U-Boot 内更新，更新普通固件请在固件安装器内更新。
 - **启动与槽位**：槽 A、槽 B 各一张独立卡片，显示引导内核/rootfs/数据盘事实、当前槽高亮与校验徽章；「切到 A/B 并重启」写入主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 槽位后立即重启；「设为默认启动槽」只固定配置不重启；底部另有「立即重启设备」不修改 BOOTCONFIG。安装任务运行期间上述按钮自动禁用，后端也会拒绝执行，避免和刷写流程冲突。
-- **维护与日志**：执行进度卡片（逐任务百分比、已下载/总量、速度、ETA、耗时、原始日志折叠保留）、配置备份与安装历史、下载镜像前缀设置。
+- **维护与日志**：执行进度卡片（逐任务百分比、已下载/总量、速度、ETA、耗时、原始日志折叠保留）、配置备份与安装历史；下载固定使用 GitHub 直连，不提供镜像前缀设置。
 - **底部任务 Dock**：在「系统安装」或「启动与槽位」页执行任务时悬浮显示进度与状态，可一键跳到「维护与日志」详情；所有危险操作使用主题内确认弹窗而非浏览器原生 confirm。
 
 
 ## 固件安装器 1.4.1 增强
 
 - **安装前一键预检**：每个版本卡片新增「预检」，正式刷入前也会自动预检；检查过渡固件启动环境、GPT 布局、p16/p18/p29 容量、Release 资源可达性、iNextOS `install-to-emmc.sh` 的 p29 布局与 eMMC 健康，不通过会阻止安装。
-- **Git 最新固件信息**：iNextOS / IMWrt 卡片读取本地缓存的 Release 标签并显示当前固件名称与构建时间（如 `ax1800pro-iNextOS-20261225-054321 · 2026-12-25 05:43:21`）；缓存为空时后台自动刷新，顶部「刷新 Git 信息」可手动重新拉取。拉取过程异步执行不阻塞页面轮询，直连与镜像全部失败时卡片明确显示「拉取超时（无法连接 GitHub）」。
-- **安装来源**：iNextOS 与 IMWrt 只支持从 GitHub 最新 Release 拉取安装，已移除本地目录离线安装与历史版本标签输入；普通 OpenWrt / ImmortalWrt 卡片提供「上传本地固件」与「从网址下载固件」两种方式：上传通过 LuCI `cgi-upload` 写到 `/mnt/mmcblk0p28/upload/openwrt-upload.bin`，网址则由后台 `start-openwrt-url` 下载到 p28/upload/（GitHub 地址同样支持镜像回退）后直接刷入槽 A。
+- **Git 最新固件信息**：iNextOS / IMWrt 卡片读取本地缓存的 Release 标签并显示当前固件名称与构建时间（如 `ax1800pro-iNextOS-20261225-054321 · 2026-12-25 05:43:21`）；缓存为空时后台自动刷新，顶部「刷新 Git 信息」可手动重新拉取。拉取过程异步执行不阻塞页面轮询，GitHub 直连失败时卡片明确显示「拉取超时（无法连接 GitHub）」。
+- **安装来源**：iNextOS 与 IMWrt 只支持从 GitHub 最新 Release 拉取安装，已移除本地目录离线安装与历史版本标签输入；普通 OpenWrt / ImmortalWrt 卡片提供「上传本地固件」与「从网址下载固件」两种方式：上传通过 LuCI `cgi-upload` 写到 `/mnt/mmcblk0p28/upload/openwrt-upload.bin`，网址则由后台 `start-openwrt-url` 下载到 p28/upload/后直接刷入槽 A。
 - **普通 OpenWrt / ImmortalWrt 固件**：「普通 OpenWrt / ImmortalWrt（写入槽 A）」卡片支持两种设备本地固件：标准 sysupgrade tar（含 kernel/root）和 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY/ImmortalWrt 构建，自动定位 squashfs 偏移）。安装器拆分写入 p16 内核 + p18 rootfs，保留 p17/p27 过渡固件与 p28 数据；p29 若无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），供目标系统首次启动后自动挂载到 `/mnt/mmcblk0p29`，完成后切槽 A 并重启。
 - **切槽前校验**：`set-slot` / `boot` 写入 BOOTCONFIG 前检查目标槽内核 FIT/uImage 魔数与 rootfs ext4/squashfs 标识；槽 A 接受 p18 或 p29 rootfs，校验不通过直接拒绝并禁用对应按钮。
 - **启动失败回退说明**：U-Boot Web 的槽位切换与过渡安装器的切槽校验可用于失败时快速回退槽 B；**自动 bootcount/upgrade flag 回退未启用**（需要目标系统启动成功回报机制，避免正常重启被误判回退），继续保留 p27 过渡固件作为安全兜底。
 - **配置备份与恢复**：安装 iNextOS 前尝试只读备份旧 p29 `/etc` 到 `p28/fwinstaller-backup/inextos-etc-*.tar.gz`；安装 IMWrt 前尝试从 p22/p18 备份旧 `/etc/config` 到 `imwrt-config-*.tar.gz`。页面提供「恢复 iNextOS 配置 / 恢复 IMWrt 配置」（使用最新一份对应备份；IMWrt 恢复依赖可写的 p22/p29 配置分区）。
 - **安装历史与日志**：每次安装成功/失败追加到 `p28/fwinstaller-history.log`，页面可查看最近 30 条、刷新备份列表并导出当前原始日志；任务运行中持续写入 `/tmp/fwinstaller.log`。
-- **下载增强**：GitHub 访问按「自定义镜像前缀（`/etc/fwinstaller.conf` 的 `GITHUB_MIRROR`，页面可保存/清空）→ 上次可用路径 → 直连 GitHub → 内置公共镜像」顺序探测并自动回退，标签拉取和固件下载记住最近可用路径；curl 使用 `--retry 2`、`-C -` 断点续传（失败保留 `.part`），任务卡片显示下载字节、速度与预计剩余时间（ETA），连接或下载超时明确标注。
+- **下载增强**：GitHub 标签拉取与固件下载固定使用 GitHub 直连，不使用自定义镜像前缀，也不自动回退到公共镜像；curl 使用 `--retry 2`、`-C -` 断点续传（失败保留 `.part`），任务卡片显示下载字节、速度与预计剩余时间（ETA），连接或下载超时明确标注。
 - **局部升级**：iNextOS「仅更新内核 + 模块」先从 `sha256sums.txt` 解析模块包名并下载 kernel/模块包、覆盖 p16 与 p29 的 `lib/modules/`（保留 `/etc` 与其他 rootfs 文件）并切回槽 A；IMWrt「仅更新 kmod」只重刷 p28/packages，不改系统分区、不重启。
 - **eMMC 健康检查**：状态栏与预检输出 eMMC `life_time` / `pre_eol_info` 及 dmesg 中 mmc/IO 报错计数。
 - 不提供“一键连续 GPT→重启→目标固件”自动链；每步仍由用户确认并手动重启。
