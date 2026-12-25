@@ -55,6 +55,7 @@ jobs:
           git -C /tmp/uboot-src checkout -q FETCH_HEAD
           cd /tmp/uboot-src
           patch -p1 --batch < "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch"
+          patch -p1 --batch < "${GITHUB_WORKSPACE}/uboot/patches/0002-reset-key-led-recovery.patch"
           cp "${GITHUB_WORKSPACE}/uboot/fsdata/bootslot.js" u-boot-2016/failsafe/fsdata/bootslot.js
           cat "${GITHUB_WORKSPACE}/uboot/fsdata/layout.css" >> u-boot-2016/failsafe/fsdata/style.css
           python3 - <<'PY'
@@ -75,6 +76,13 @@ jobs:
           ! grep -q 'bootargs = "rootfsname=rootfs gpt"' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
           grep -q 'if (ret != CMD_RET_SUCCESS)' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
           grep -q 'read_bootconfig_and_write_back_if_needed' u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
+          grep -q 'reset_recovery_choice' u-boot-2016/lib/ipq_api.c
+          grep -q 'slot_b_kernel_valid' u-boot-2016/lib/ipq_api.c
+          grep -q 'slot_b_rootfs_valid' u-boot-2016/lib/ipq_api.c
+          grep -q 'boot_slot_override' u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+          grep -q 'handle_web_failsafe_led_state' u-boot-2016/failsafe/failsafe.c
+          grep -q 'setenv("boot_slot_override", NULL)' u-boot-2016/failsafe/failsafe.c
+          ! grep -q 'is_any_button_pressed_for_enough_time' u-boot-2016/lib/ipq_api.c
           test -s u-boot-2016/failsafe/fsdata/bootslot.js
           grep -q 'uboot-topbar' u-boot-2016/failsafe/fsdata/bootslot.js
           grep -q 'uboot-slot-option' u-boot-2016/failsafe/fsdata/bootslot.js
@@ -113,6 +121,11 @@ jobs:
           grep -aq 'flash 0:APPSBL_1' "$BIN" || { echo "ERROR: dual APPSBL update missing"; exit 1; }
           grep -aq 'bootipq: kernel partition not found' "$BIN" || { echo "ERROR: bootipq partition error path missing"; exit 1; }
           grep -aq 'rootfsname=' "$BIN" || { echo "ERROR: rootfsname bootarg missing"; exit 1; }
+          grep -aq 'reset button held: release while BLUE blinks' "$BIN" || { echo "ERROR: reset key LED guidance missing"; exit 1; }
+          grep -aq 'slot B precheck OK' "$BIN" || { echo "ERROR: slot B precheck log missing"; exit 1; }
+          grep -aq 'slot B precheck failed' "$BIN" || { echo "ERROR: slot B precheck failure log missing"; exit 1; }
+          grep -aq 'boot_slot_override' "$BIN" || { echo "ERROR: one-shot slot B override missing"; exit 1; }
+          grep -aq 'enter Web failsafe' "$BIN" || { echo "ERROR: reset key failsafe log missing"; exit 1; }
           echo "BIN_PATH=$BIN" >> "$GITHUB_ENV"
           echo "ORIG_SIZE=$ORIG" >> "$GITHUB_ENV"
 
@@ -123,6 +136,7 @@ jobs:
           BIN_NAME="uboot-${PLATFORM}-${DEVICE}-dualboot-${BUILD_TS}.bin"
           cp "${BIN_PATH}" "release/${BIN_NAME}"
           cp "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch" release/uboot-dualboot.patch
+          cp "${GITHUB_WORKSPACE}/uboot/patches/0002-reset-key-led-recovery.patch" release/uboot-reset-key-led-recovery.patch
           cp "${GITHUB_WORKSPACE}/uboot/fsdata/layout.css" release/uboot-web-ui-layout.css
           cp "${GITHUB_WORKSPACE}/uboot/fsdata/bootslot.js" release/uboot-web-ui-bootslot.js
           {
@@ -132,6 +146,8 @@ jobs:
             echo "upstream=${UBOOT_REPO}"
             echo "upstream_commit=${UBOOT_COMMIT}"
             echo "patch=uboot-dualboot.patch"
+            echo "patch2=uboot-reset-key-led-recovery.patch"
+            echo "reset_recovery=hold reset: blue blink release -> one-shot slot B; keep holding -> red steady Web failsafe; invalid slot B -> red blink 3x then Web failsafe"
             echo "build_time=${BUILD_TS}"
             echo "file_size=$(stat -c%s "${BIN_PATH}")"
             echo "unpadded_size=${ORIG_SIZE}"
@@ -162,7 +178,9 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ60xx）双启动 U-Boot（Web failsafe）
 
-          - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\`，并追加 \`uboot-web-ui-layout.css\` / 覆盖 \`uboot-web-ui-bootslot.js\`
+          - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\` + \`uboot/patches/0002-reset-key-led-recovery.patch\`，并追加 \`uboot-web-ui-layout.css\` / 覆盖 \`uboot-web-ui-bootslot.js\`
+          - **复位键 + LED 恢复入口（不读秒、不永久改 BOOTCONFIG）**：上电/重启时按住复位键——蓝灯慢闪（每 500ms 亮灭切换）时松手 = 本次临时尝试槽 B 过渡固件（p17 内核 + p27 rootfs）；继续按住约 4 秒直到红灯常亮 = 无条件进入 Web failsafe。槽 B 启动前自动校验 p17 FIT/uImage 与 p27 squashfs/ext4，校验失败红灯快闪 3 次后自动进入 Web failsafe；过渡固件能启动但卡死时，按住复位到红灯常亮即可回到 U-Boot。本次槽 B 只通过内存环境变量 \`boot_slot_override=1\` 生效，不写 eMMC、不 saveenv，失败/进入 failsafe 自动清除。
+          - 指示灯语义：Web failsafe 空闲 = 红灯常亮；固件上传/处理中 = 蓝灯常亮；上传/校验成功 = 绿灯常亮；失败 = 红灯常亮；槽 B 预检失败 = 红灯快闪 3 次后常亮。
           - **Web failsafe 重排版**：新增顶部状态栏与深色侧栏；系统信息改为 12 列仪表盘（设备信息 / 存储信息并排双卡、双启动卡片、分区表通栏）；固件上传改为左 8 / 右 4 工作台布局（上传卡 + 警告侧栏）；「U-Boot 双启动」卡片重构为槽 A/B 双选项卡 + 当前槽高亮 + 刷写目标区块；保留原有所有功能与接口。
           - **必须与 GPT 成对使用（二者是一套的）**：本 U-Boot 按 p29 索引适配当前 \`gpt-ax1800pro-*\` 布局（p18 rootfs / p27 rootfs_1 1GiB / p28 UserData 3GiB / p29 自适应）；不要配旧 GPT 或旧版 U-Boot，更新 GPT 时必须同步更新 U-Boot。
           - 新增 Web failsafe「U-Boot 双启动」卡片：

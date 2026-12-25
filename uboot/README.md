@@ -1,7 +1,7 @@
 # AX1800 Pro 双启动 U-Boot
 
 上游：`chenxin527/uboot-qsdk12.5-build`，固定提交 `9ce315735ac88fd0a7c7697bc527a8616ed0a972`。
-补丁：`patches/0001-failsafe-dual-boot-slot.patch`，前端覆盖文件：`fsdata/layout.css`、`fsdata/bootslot.js`，由 `.github/workflows/build-uboot.yml` 自动构建并发布。
+补丁：按顺序应用 `patches/0001-failsafe-dual-boot-slot.patch`、`patches/0002-reset-key-led-recovery.patch`，前端覆盖文件：`fsdata/layout.css`、`fsdata/bootslot.js`，由 `.github/workflows/build-uboot.yml` 自动构建并发布。
 
 ## U-Boot 与 GPT 必须成对使用
 
@@ -10,6 +10,25 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 - 本 U-Boot 的 GPT 上传适配逻辑固定处理分区表第 29 项（p29），要求 GPT 模板为当前 `gpt-ax1800pro-*` 布局：p18 `rootfs`（普通固件/IMWrt）、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 `UserData` 3GiB、p29 `rootfs_large` 自适应填满剩余空间。
 - 不要用旧 U-Boot 配新 GPT，也不要用本 U-Boot 配旧布局或其他项目的 GPT；混用会导致 GPT 边界适配、分区名或槽位定位错误，可能刷写失败或无法启动。
 - 每次修改 GPT 布局，必须同时重新构建并刷入本 U-Boot；过渡固件也要使用同仓库配套版本。
+
+## 复位键 + LED 恢复入口（不读秒、不永久改 BOOTCONFIG）
+
+上电/重启时按住复位键（GPIO9），看灯操作，无需数秒：
+
+| 操作 | 灯效 | 结果 |
+| --- | --- | --- |
+| 按住复位键 | 蓝灯慢闪（每 500ms 亮灭切换） | 进入恢复菜单 |
+| 蓝灯慢闪时松手 | 蓝灯灭 | 尝试本次从槽 B 启动（p17 内核 + p27 `rootfs_1`） |
+| 继续按住约 4 秒直到红灯常亮 | 红灯常亮 | 无条件进入 Web failsafe（`http://192.168.1.1`） |
+| 松手后槽 B 预检失败 | 红灯快闪 3 次后常亮 | 自动进入 Web failsafe |
+| 槽 B 预检通过 | 绿灯亮约 0.3 秒 | 临时从槽 B 启动 |
+
+- 槽 B 预检在 U-Boot 内直接读取 eMMC：p17 `0:HLOS_1` 首 4 字节必须是 FIT（`d0 0d fe ed`）或 uImage（`27 05 19 56`）；p27 `rootfs_1` 必须是 squashfs（`hsqs`）或 ext4（偏移 1080 字节 `53 ef`）。
+- 从复位键启动槽 B 只设置内存环境变量 `boot_slot_override=1`，由 `bootipq` 在一次启动内选用 `0:HLOS_1` + `rootfs_1`；**不写 eMMC、不执行 `saveenv`**，因此不会永久改 `BOOTCONFIG`。进入 Web failsafe 或 `bootipq` 失败时会自动清除该变量。
+- 过渡固件能启动但卡死时，直接按住复位键直到红灯常亮即可回到 U-Boot Web failsafe，不会再次被送进槽 B 形成死循环（第一版“只靠按住时间区分短按/长按”的缺陷已修正）。
+- 指示灯语义统一：Web failsafe 空闲 = 红灯常亮；固件上传/处理中 = 蓝灯常亮；成功 = 绿灯常亮；失败 = 红灯常亮；槽 B 预检失败 = 红灯快闪 3 次后常亮。
+- 默认只识别 `/keys/reset`；旧的“任意按键按住 3 秒进入 failsafe”逻辑已移除。9008 模式与 `failsafe` 环境变量的红灯倒计时兜底保持不变。
+- 无按键时行为不变：按 `BOOTCONFIG` 默认槽正常启动，不增加等待。
 
 ## Web failsafe 增强
 
@@ -53,7 +72,7 @@ U-Boot `bootipq` 不是按 `0:HLOS` 的 bootconfig 值选内核，而是按 `roo
 
 ## 无 TTL 使用
 
-1. 按住复位进入 `http://192.168.1.1` 的 U-Boot Web failsafe。
+1. 按住复位键上电：蓝灯慢闪时松手 = 临时尝试槽 B 过渡固件；继续按住到红灯常亮 = 进入 `http://192.168.1.1` 的 U-Boot Web failsafe。若过渡固件卡死，同样按住复位到红灯常亮即可回到 Web failsafe。
 2. 在“固件升级”页选择刷写目标槽并上传固件；成功后自动将所选槽设为下次启动项。上传 GPT 模板时会自动按本机 eMMC 容量调整 p29 并写入主/备 GPT。
 3. 切换启动槽不需要刷固件，直接点“下次从槽 A/B 启动”，重启生效。
 4. **从槽 B（p17+p27）过渡固件安装 iNextOS**：新版过渡固件的安装器只写 p16 内核和 p29 rootfs，**不改 p17/p18/p27**；写完用 `fwgpt bootslot 0` 把 bootconfig 的 `0:HLOS`/`rootfs`/`0:WIFIFW` 切回 0（槽 A），手动重启直接进入 p16 的 iNextOS。这样 p17+p27 过渡固件始终保留，不需要再进 U-Boot 切回 p16。
@@ -67,6 +86,7 @@ git clone https://github.com/chenxin527/uboot-qsdk12.5-build.git
 cd uboot-qsdk12.5-build
 git checkout 9ce315735ac88fd0a7c7697bc527a8616ed0a972
 patch -p1 < /path/to/0001-failsafe-dual-boot-slot.patch
+patch -p1 < /path/to/0002-reset-key-led-recovery.patch
 cp /path/to/uboot/fsdata/bootslot.js u-boot-2016/failsafe/fsdata/bootslot.js
 cat /path/to/uboot/fsdata/layout.css >> u-boot-2016/failsafe/fsdata/style.css
 ./build.sh build jdcloud_re-ss-01

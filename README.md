@@ -48,7 +48,7 @@
 
 双启动 U-Boot 和过渡安装器都依赖新 GPT 的分区名（p18 `rootfs` 留给普通固件/IMWrt，p20 `rootfs_legacy`，p27 `rootfs_1` 放过渡固件，p16/p17 各扩容到 64MiB）。所以先写 GPT，再写 U-Boot 和过渡固件。
 
-1. 设备断电后按住复位键上电，保持按住直到浏览器能打开 `http://192.168.1.1` 的 **U-Boot Web failsafe**。
+1. 设备断电后按住复位键上电，保持按住直到红灯常亮（约 4 秒），浏览器打开 `http://192.168.1.1` 的 **U-Boot Web failsafe**。若只是想临时进槽 B 过渡固件：按住复位键，蓝灯慢闪时松手即可（不影响 BOOTCONFIG）。
 2. 进入 **固件升级**页面。U-Boot 会自动识别上传文件类型：GPT 文件识别为 **Partition Table (GPT)**，不会当作普通固件写入分区。
 3. 选择 `gpt-inextos-template.bin`。U-Boot 会读取本机 eMMC 总扇区数，按容量重新计算 p29 结束扇区并修正保护性 MBR，支持 64G / 128G / 256G 自动适配，无需预先准备对应容量的文件。
 4. 点击上传并等待页面显示刷写完成。U-Boot 会擦除并写入 **主 GPT（LBA 0–33）** 和 **盘尾备份 GPT（LBA N-33..N-1）**；不要在上传 GPT 后断电。
@@ -59,7 +59,7 @@
 
 1. 仍在 `http://192.168.1.1` 的 U-Boot Web failsafe 页面，进入 **U-Boot 升级/固件升级**入口（具体按钮以当前 U-Boot 页面为准）。
 2. 选择 `build-uboot` Release 的 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin` 上传并刷写。**修复版 U-Boot（`20261225-094322` 及之后）会同时更新 `0:APPSBL` 与 `0:APPSBL_1`；如果当前运行的还是旧版/原厂 U-Boot，第一次刷写只会写 `0:APPSBL`，重启进入新版后需要再刷一次同一个文件，才能把 `0:APPSBL_1` 也同步成修复版。**
-3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位进入新 U-Boot Web failsafe。
+3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位键到红灯常亮进入新 U-Boot Web failsafe。
 4. 验证新 U-Boot：
    - 首页/固件页应出现重排版后的「U-Boot 双启动」卡片（槽 A/B 双选项卡 + 当前槽高亮），并显示当前启动槽和切换按钮；
    - 固件升级页出现刷写目标槽选择（槽 A / 槽 B），并显示槽用途说明（槽 A 给普通固件/IMWrt，槽 B 仅给过渡固件）；
@@ -108,7 +108,7 @@ sync
 
 - 重启进入 iNextOS 后：确认 p29 根文件系统已自动扩容；p28 挂载到 `/downloads`；WiFi/网络接口正常。
 - 重启进入 IMWrt 后：确认 p28 挂载为离线 kmod 源、p29 挂载为数据盘。
-- 若无法启动：按住复位进 U-Boot Web failsafe，查看当前启动槽并切回槽 B 进入过渡固件重新安装；不要反复插拔电源。
+- 若无法启动：断电后按住复位键上电，继续按住到红灯常亮，进入 U-Boot Web failsafe，查看当前启动槽并切回槽 B 进入过渡固件重新安装；不要反复插拔电源。若过渡固件能启动但卡死，同样按住复位到红灯常亮即可回到 U-Boot（不会再次被送进槽 B）。
 
 ## IMWrt 单独说明
 
@@ -141,7 +141,9 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 ## 双启动 U-Boot
 
-- 源码补丁位于 `uboot/patches/0001-failsafe-dual-boot-slot.patch`，说明见 `uboot/README.md`；由 `.github/workflows/build-uboot.yml` 自动构建并发布 `uboot-ax1800pro-dualboot-*` Release，**无定时任务**。
+- 源码补丁位于 `uboot/patches/0001-failsafe-dual-boot-slot.patch`、`uboot/patches/0002-reset-key-led-recovery.patch`，说明见 `uboot/README.md`；由 `.github/workflows/build-uboot.yml` 自动构建并发布 `uboot-ax1800pro-dualboot-*` Release，**无定时任务**。
+- 复位键恢复入口：按住复位键上电，蓝灯慢闪时松手 = 本次临时尝试槽 B 过渡固件（`p17`+`p27`，只设内存变量 `boot_slot_override=1`，不写 `BOOTCONFIG`）；继续按住约 4 秒到红灯常亮 = 无条件进入 Web failsafe。槽 B 预检失败红灯快闪 3 次后自动进 Web failsafe；过渡固件卡死时按住复位到红灯常亮即可回 U-Boot。
+- Web failsafe 空闲红灯常亮，上传/处理中蓝灯常亮，成功绿灯常亮，失败红灯常亮；9008 / `failsafe` 环境变量兜底保留。
 - Web failsafe 固件刷写页新增刷写目标槽（槽 A `0:HLOS`+`rootfs`，槽 B `0:HLOS_1`+`rootfs_1`）以及启动槽切换按钮；`/bootslot` 接口读写 `bootconfig`。
 - Web failsafe 界面已重排版：顶部状态栏 + 深色侧栏，系统信息页为双卡仪表盘 + 双启动卡片 + 分区通栏，固件/ART 等上传页为 8/4 工作台布局，移动端自动单列；「U-Boot 双启动」卡片提供槽 A/B 双选项卡、当前槽高亮与刷写目标选择。
 - Web failsafe 上传 GPT 时自动按本机 eMMC 容量调整 p29 结束扇区、修正保护性 MBR，并同时写入主 GPT（LBA0–33）和盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。

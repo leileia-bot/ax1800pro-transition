@@ -1,0 +1,403 @@
+diff --git a/u-boot-2016/board/qca/arm/common/cmd_bootqca.c b/u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+index 5b2218b..c974aec 100644
+--- a/u-boot-2016/board/qca/arm/common/cmd_bootqca.c
++++ b/u-boot-2016/board/qca/arm/common/cmd_bootqca.c
+@@ -162,6 +162,15 @@ static int update_bootargs(void *addr)
+ 	free(cmd_line);
+ 	return ret;
+ }
++static int boot_slot_is_slot_b(void)
++{
++	const char *override = getenv("boot_slot_override");
++
++	if (override && !strcmp(override, "1"))
++		return 1;
++	return (smem_bootconfig_info() == 0 && get_rootfs_active_partition()) ? 1 : 0;
++}
++
+ /*
+  * Set the root device and bootargs for mounting root filesystem.
+  */
+@@ -247,7 +256,7 @@ static int set_fs_bootargs(int *fs_on_nand)
+ 		const char *rootfs_name = "rootfs";
+ 
+ 		bootargs = boot_args;
+-		if (smem_bootconfig_info() == 0 && get_rootfs_active_partition())
++		if (boot_slot_is_slot_b())
+ 			rootfs_name = "rootfs_1";
+ 
+ 		ret = set_uuid_bootargs(bootargs, (char *)rootfs_name,
+@@ -398,7 +407,6 @@ static int copy_rootfs(unsigned int request, uint32_t size)
+ 	int ret;
+ 	block_dev_desc_t *blk_dev;
+ 	disk_partition_t disk_info;
+-	unsigned int active_part = 0;
+ #endif
+ 
+ 	if (ipq_fs_on_nand) {
+@@ -409,19 +417,12 @@ static int copy_rootfs(unsigned int request, uint32_t size)
+ 			((sfi->flash_type == SMEM_BOOT_SPI_FLASH) &&
+ 			(sfi->rootfs.offset == 0xBAD0FF5E))) {
+ 		blk_dev = mmc_get_dev(host->dev_num);
+-		if (smem_bootconfig_info() == 0) {
+-			active_part = get_rootfs_active_partition();
+-			if (active_part) {
+-				ret = get_partition_info_efi_by_name(blk_dev,
+-						"rootfs_1", &disk_info);
+-			} else {
+-				ret = get_partition_info_efi_by_name(blk_dev,
+-						"rootfs", &disk_info);
+-			}
+-		}else {
++		if (boot_slot_is_slot_b())
++			ret = get_partition_info_efi_by_name(blk_dev,
++					"rootfs_1", &disk_info);
++		else
+ 			ret = get_partition_info_efi_by_name(blk_dev,
+ 					"rootfs", &disk_info);
+-		}
+ 		if(ret == 0)
+ 			snprintf(runcmd, sizeof(runcmd), "mmc read 0x%x 0x%X 0x%X &&",
+ 					request, (uint)disk_info.start,
+@@ -543,7 +544,6 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
+ #ifdef CONFIG_QCA_MMC
+ 	block_dev_desc_t *blk_dev;
+ 	disk_partition_t disk_info;
+-	unsigned int active_part = 0;
+ #endif
+ #ifdef CONFIG_IPQ_ELF_AUTH
+ 	image_info img_info;
+@@ -582,12 +582,8 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
+ 	kernel_img_info.kernel_load_addr = request;
+ 
+ #ifdef CONFIG_VERSION_ROLLBACK_PARTITION_INFO
+-	if (smem_bootconfig_info() == 0){
+-		ret = get_rootfs_active_partition();
+-		if (ret){
+-			part = SECONDARY_PARTITION;
+-		}
+-	}
++	if (boot_slot_is_slot_b())
++		part = SECONDARY_PARTITION;
+ 	ret = qca_scm_part_info(&part, sizeof(part));
+ 	if (ret) {
+ 		printf(" Partition info authentication failed \n");
+@@ -642,19 +638,12 @@ static int do_boot_signedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const a
+ 			((sfi->flash_type == SMEM_BOOT_SPI_FLASH) &&
+ 			(sfi->rootfs.offset == 0xBAD0FF5E))) {
+ 		blk_dev = mmc_get_dev(host->dev_num);
+-		if (smem_bootconfig_info() == 0) {
+-			active_part = get_rootfs_active_partition();
+-			if (active_part) {
+-				ret = get_partition_info_efi_by_name(blk_dev,
+-						"0:HLOS_1", &disk_info);
+-			} else {
+-				ret = get_partition_info_efi_by_name(blk_dev,
+-						"0:HLOS", &disk_info);
+-			}
+-		} else {
++		if (boot_slot_is_slot_b())
+ 			ret = get_partition_info_efi_by_name(blk_dev,
+-						"0:HLOS", &disk_info);
+-		}
++					"0:HLOS_1", &disk_info);
++		else
++			ret = get_partition_info_efi_by_name(blk_dev,
++					"0:HLOS", &disk_info);
+ 
+ 		if (ret == 0) {
+ #ifdef CONFIG_IPQ_ELF_AUTH
+@@ -887,9 +876,7 @@ static int do_boot_unsignedimg(cmd_tbl_t *cmdtp, int flag, int argc, char *const
+ 			printf("bootipq: MMC device not available\n");
+ 			return CMD_RET_FAILURE;
+ 		}
+-		active_part = 0;
+-		if (smem_bootconfig_info() == 0)
+-			active_part = get_rootfs_active_partition();
++		active_part = boot_slot_is_slot_b();
+ 		ret = get_partition_info_efi_by_name(blk_dev,
+ 				active_part ? "0:HLOS_1" : "0:HLOS", &disk_info);
+ 		if (ret) {
+@@ -1010,6 +997,7 @@ static int do_bootipq(cmd_tbl_t *cmdtp, int flag, int argc, char *const argv[])
+ 
+ 	if (ret != CMD_RET_SUCCESS) {
+ #ifdef CONFIG_HTTPD
++	setenv("boot_slot_override", NULL);
+ 	puts("bootipq failed, enter web failsafe mode\n");
+ 	run_command("httpd", 0);
+ 	cli_loop();
+diff --git a/u-boot-2016/failsafe/failsafe.c b/u-boot-2016/failsafe/failsafe.c
+index d1978a2..8287ed7 100644
+--- a/u-boot-2016/failsafe/failsafe.c
++++ b/u-boot-2016/failsafe/failsafe.c
+@@ -190,8 +190,9 @@ int start_web_failsafe(void)
+ 		return -1;
+ 	}
+ 
++	setenv("boot_slot_override", NULL);
+ 	print_greeting_message();
+-	handle_start_led_state();
++	handle_web_failsafe_led_state();
+ 
+ 	for (int i = 0; i < ARRAY_SIZE(register_uri_handlers_funcs); i++)
+ 		(register_uri_handlers_funcs[i])(inst);
+diff --git a/u-boot-2016/include/failsafe/failsafe.h b/u-boot-2016/include/failsafe/failsafe.h
+index 778aa96..a8ea590 100644
+--- a/u-boot-2016/include/failsafe/failsafe.h
++++ b/u-boot-2016/include/failsafe/failsafe.h
+@@ -67,7 +67,13 @@ static inline void handle_start_led_state(void)
+ 
+ static inline void handle_fail_led_state(void)
+ {
+-    led_all_off();
++	led_all_off();
++	led_on("power_led");
++}
++
++static inline void handle_web_failsafe_led_state(void)
++{
++	led_all_off();
+ 	led_on("power_led");
+ }
+ 
+diff --git a/u-boot-2016/lib/ipq_api.c b/u-boot-2016/lib/ipq_api.c
+index b393d09..910435e 100644
+--- a/u-boot-2016/lib/ipq_api.c
++++ b/u-boot-2016/lib/ipq_api.c
+@@ -43,6 +43,7 @@ extern qca_mmc mmc_host;
+ #else
+ extern struct sdhci_host mmc_host;
+ #endif
++bool has_mmc(void);
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+@@ -84,64 +85,155 @@ static bool is_button_pressed(unsigned int button_gpio, unsigned int active_leve
+ 	return (gpio_get_value(button_gpio) == button_pressed) ? true : false;
+ }
+ 
+-static bool is_any_button_pressed(button_info_t *button_info)
++#define RESET_SLOT_B_WINDOW_MS 4000
++#define RESET_LED_BLINK_MS 500
++#define SLOT_B_READ_BYTES 4096
++
++enum reset_recovery_action {
++	RESET_RECOVERY_NONE = 0,
++	RESET_RECOVERY_SLOT_B,
++	RESET_RECOVERY_FAILSAFE,
++};
++
++static u8 slot_b_head_buf[SLOT_B_READ_BYTES] __attribute__((aligned(512)));
++
++static bool find_reset_button(button_info_t *button_info)
+ {
+ 	int parent, node;
+ 	unsigned int gpio, active_level;
++	const char *node_name;
+ 
+ 	parent = fdt_path_offset(gd->fdt_blob, "/keys");
+ 	if (parent < 0)
+ 		return false;
+ 
+ 	fdt_for_each_subnode(gd->fdt_blob, node, parent) {
++		node_name = fdt_get_name(gd->fdt_blob, node, NULL);
++		if (!node_name || strcmp(node_name, "reset") != 0)
++			continue;
+ 		gpio = fdtdec_get_uint(gd->fdt_blob, node, "gpio", GPIO_NOT_FOUND);
+ 		active_level = fdtdec_get_uint(gd->fdt_blob, node, "active_level", GPIO_ACTIVE_LOW);
+-		if (gpio != GPIO_NOT_FOUND && is_button_pressed(gpio, active_level)) {
+-			button_info->name = fdt_get_name(gd->fdt_blob, node, NULL);
+-			button_info->gpio = gpio;
+-			button_info->active_level = active_level;
+-			return true;
+-		}
++		if (gpio == GPIO_NOT_FOUND)
++			continue;
++		button_info->name = node_name;
++		button_info->gpio = gpio;
++		button_info->active_level = active_level;
++		return true;
+ 	}
+ 
+ 	return false;
+ }
+ 
+-static bool is_any_button_pressed_for_enough_time(void)
++static bool slot_b_read_part_head(const char *part_name)
+ {
+-	int counter = 3;
+-	ulong ts;
+-	bool led_state_on, still_pressed = true;
+-	button_info_t button;
++	block_dev_desc_t *mmc_dev;
++	disk_partition_t disk_info = {0};
++	lbaint_t blocks;
+ 
+-    if (!is_any_button_pressed(&button))
++	if (!has_mmc())
+ 		return false;
+ 
+-	printf("%s button pressed, enter web failsafe mode after: %-2d", button.name, counter);
++	mmc_dev = mmc_get_dev(mmc_host.dev_num);
++	if (!mmc_dev || !mmc_dev->blksz || !mmc_dev->block_read)
++		return false;
+ 
+-	while (counter > 0 && still_pressed) {
+-		counter--;
+-		ts = get_timer(0);
+-		led_state_on = false;
+-		led_off("power_led");
+-		do {
+-			still_pressed = is_button_pressed(button.gpio, button.active_level);
++	if (get_partition_info_efi_by_name(mmc_dev, part_name, &disk_info))
++		return false;
+ 
+-			if (!led_state_on && get_timer(ts) >= 500) {
+-				led_state_on = true;
+-				led_on("power_led");
+-			}
++	blocks = (SLOT_B_READ_BYTES + mmc_dev->blksz - 1) / mmc_dev->blksz;
++	if (!blocks || blocks > disk_info.size)
++		return false;
+ 
+-			udelay(10000);
+-		} while (still_pressed && get_timer(ts) < 1000);
++	memset(slot_b_head_buf, 0, sizeof(slot_b_head_buf));
++	if (mmc_dev->block_read(mmc_host.dev_num, disk_info.start, blocks,
++				slot_b_head_buf) != blocks)
++		return false;
+ 
+-		printf("\b\b%-2d", counter);
++	return true;
++}
++
++static bool slot_b_kernel_valid(void)
++{
++	const u8 *p;
++
++	if (!slot_b_read_part_head("0:HLOS_1"))
++		return false;
++
++	p = slot_b_head_buf;
++	/* FIT d00dfeed or legacy uImage 27051956, same check as fwinstaller */
++	return (p[0] == 0xd0 && p[1] == 0x0d && p[2] == 0xfe && p[3] == 0xed) ||
++	       (p[0] == 0x27 && p[1] == 0x05 && p[2] == 0x19 && p[3] == 0x56);
++}
++
++static bool slot_b_rootfs_valid(void)
++{
++	if (!slot_b_read_part_head("rootfs_1"))
++		return false;
++
++	/* squashfs hsqs or ext4 0x53 0xef at superblock offset 0x438 */
++	return memcmp(slot_b_head_buf, "hsqs", 4) == 0 ||
++	       (slot_b_head_buf[1080] == 0x53 && slot_b_head_buf[1081] == 0xef);
++}
++
++static enum reset_recovery_action reset_recovery_choice(void)
++{
++	button_info_t button;
++	ulong start, last_blink;
++	bool blue_on = true;
++
++	if (!find_reset_button(&button))
++		return RESET_RECOVERY_NONE;
++	if (!is_button_pressed(button.gpio, button.active_level))
++		return RESET_RECOVERY_NONE;
++
++	puts("reset button held: release while BLUE blinks -> slot B; keep holding -> Web failsafe\n");
++	led_all_off();
++	led_on("blink_led");
++	start = get_timer(0);
++	last_blink = start;
++
++	while (1) {
++		if (!is_button_pressed(button.gpio, button.active_level)) {
++			puts("reset button released during BLUE window, try slot B\n");
++			led_all_off();
++			return RESET_RECOVERY_SLOT_B;
++		}
++		if (get_timer(start) >= RESET_SLOT_B_WINDOW_MS) {
++			printf("reset button held for %d ms, enter Web failsafe\n",
++			       RESET_SLOT_B_WINDOW_MS);
++			led_all_off();
++			led_on("power_led");
++			return RESET_RECOVERY_FAILSAFE;
++		}
++		if (get_timer(last_blink) >= RESET_LED_BLINK_MS) {
++			last_blink = get_timer(0);
++			if (blue_on)
++				led_off("blink_led");
++			else
++				led_on("blink_led");
++			blue_on = !blue_on;
++		}
+ 	}
++}
+ 
+-	putc('\n');
++static void led_report_slot_b_failure(void)
++{
++	int i;
++
++	for (i = 0; i < 3; i++) {
++		led_all_off();
++		led_on("power_led");
++		mdelay(150);
++		led_all_off();
++		mdelay(150);
++	}
+ 	led_on("power_led");
++}
+ 
+-	return still_pressed;
++static void enter_web_failsafe(void)
++{
++	run_command("httpd", 0);
++	cli_loop();
+ }
+ 
+ static bool failsafe_env_exists(void)
+@@ -208,11 +300,38 @@ static bool check_9008_mode_and_failsafe_env(void)
+ 
+ void do_httpd_check(void)
+ {
+-	if (check_9008_mode_and_failsafe_env() ||
+-		is_any_button_pressed_for_enough_time()) {
+-		run_command("httpd", 0);
+-		cli_loop();
++	enum reset_recovery_action action;
++
++	if (check_9008_mode_and_failsafe_env()) {
++		enter_web_failsafe();
++		return;
+ 	}
++
++	action = reset_recovery_choice();
++	if (action == RESET_RECOVERY_NONE)
++		return;
++
++	if (action == RESET_RECOVERY_SLOT_B) {
++		led_on("blink_led");
++		if (slot_b_kernel_valid() && slot_b_rootfs_valid()) {
++			puts("slot B precheck OK: p17 kernel + p27 rootfs\n");
++			led_all_off();
++			led_on("system_led");
++			mdelay(300);
++			led_off("system_led");
++			setenv("boot_slot_override", "1");
++			puts("bootipq: one-shot slot B boot from reset key\n");
++			run_command("bootipq", 0);
++			cli_loop();
++		}
++		puts("slot B precheck failed: p17 kernel or p27 rootfs invalid\n");
++		led_report_slot_b_failure();
++		enter_web_failsafe();
++		return;
++	}
++
++	/* RESET_RECOVERY_FAILSAFE: red LED is already steady on */
++	enter_web_failsafe();
+ }
+ 
+ // =============================================================================
