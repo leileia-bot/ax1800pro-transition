@@ -3,7 +3,6 @@
 
 - luci-app-daed-next (skylink9119/DaeStudio)：源码编译，更新版本与源码包 SHA256
 - daestudio-runtime (daeuniverse/dae)：arm64 发行 zip，更新版本与 zip SHA256
-- luci-theme-vantage (anothaDev/luci-theme-vantage)：同步上游 luci-theme-vantage 包目录
 结果写入 $GITHUB_ENV / $GITHUB_STEP_SUMMARY，供后续构建与 Release 说明使用。
 """
 import hashlib
@@ -12,10 +11,8 @@ import json
 import os
 import pathlib
 import re
-import shutil
 import sys
 import tarfile
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -146,49 +143,12 @@ def update_dae():
     return ver
 
 
-def update_vantage():
-    repo = "anothaDev/luci-theme-vantage"
-    rel = latest_release(repo)
-    tag = rel["tag_name"]
-    ver = tag[1:] if tag.startswith("v") else tag
-    url = f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{tag}"
-    data = http_get(url, timeout=180)
-    pkg_dir = ROOT / "package/luci-theme-vantage"
-    tmp_root = pathlib.Path(tempfile.mkdtemp(prefix="vantage-"))
-    try:
-        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tf:
-            tf.extractall(tmp_root, filter="data")
-        candidates = list(tmp_root.glob("*/luci-theme-vantage"))
-        if len(candidates) != 1:
-            raise RuntimeError(f"Vantage 源码包中未找到唯一的 luci-theme-vantage 目录: {candidates}")
-        src = candidates[0]
-        mk = (src / "Makefile").read_text(encoding="utf-8", errors="replace")
-        if "PKG_NAME:=luci-theme-vantage" not in mk or f"PKG_VERSION:={ver}" not in mk:
-            raise RuntimeError(f"Vantage {tag} Makefile 版本/包名校验失败")
-        staging = pkg_dir.parent / ".luci-theme-vantage.new"
-        old = pkg_dir.parent / ".luci-theme-vantage.old"
-        if staging.exists():
-            shutil.rmtree(staging)
-        if old.exists():
-            shutil.rmtree(old)
-        shutil.copytree(src, staging)
-        pkg_dir.rename(old)
-        shutil.rmtree(old)
-        staging.rename(pkg_dir)
-    finally:
-        shutil.rmtree(tmp_root, ignore_errors=True)
-    log(f"Vantage: {tag} (PKG_VERSION={ver}, 已同步 package/luci-theme-vantage)")
-    return ver
-
-
 def main():
     ds = update_daestudio()
     dae = update_dae()
-    vantage = update_vantage()
     versions = {
         "PLUGIN_DAESTUDIO_VERSION": ds,
         "PLUGIN_DAE_VERSION": dae,
-        "PLUGIN_VANTAGE_VERSION": vantage,
     }
     for k, v in versions.items():
         log(f"{k}={v}")
@@ -203,7 +163,7 @@ def main():
             f.write("\n### 插件版本（构建时自动解析最新 Release）\n")
             f.write(f"- DaeStudio panel (daed-next): `{ds}`\n")
             f.write(f"- dae core runtime: `{dae}`\n")
-            f.write(f"- LuCI theme Vantage: `{vantage}`\n")
+            f.write("- LuCI theme: Bootdeck (local package)\n")
 
 
 if __name__ == "__main__":

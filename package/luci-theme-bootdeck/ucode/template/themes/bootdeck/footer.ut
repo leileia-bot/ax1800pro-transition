@@ -1,0 +1,48 @@
+{#
+ Bootdeck theme — footer shell.
+-#}
+{%
+	const dist = (version?.distname ?? 'OpenWrt') + (version?.distversion ? ' ' + version.distversion : '');
+	const luci = version?.luciname ? ((version.luciname ?? 'LuCI') + (version?.luciversion ? ' ' + version.luciversion : '')) : '';
+-%}
+{% if (blank_page): %}
+		</div></main>
+{% elif (!ctx.authsession): %}
+		</div></main>
+	<footer class="bd-foot bd-anon-foot">
+		<span>Bootdeck · Recovery Environment</span>
+		<span>{{ entityencode(dist, true) }}</span>
+	</footer>
+</div>
+{% else %}
+		</div></main>
+		<footer class="bd-foot">
+			<span>Bootdeck · AX1800 Pro Recovery</span>
+			<span>{{ entityencode(dist, true) }}{{ luci ? ' · ' + entityencode(luci, true) : '' }}</span>
+		</footer>
+		</div>
+	</div>
+	<nav class="bd-mobile-nav" aria-label="快捷操作">
+		<a href="{{ dispatcher.build_url('admin/status/overview') }}" data-match="/admin/status/overview">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="9" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="5" rx="1.5"/><rect x="13.5" y="11.5" width="7" height="9" rx="1.5"/><rect x="3.5" y="15.5" width="7" height="5" rx="1.5"/></svg>
+			概览
+		</a>
+		<a href="{{ dispatcher.build_url('admin/services/fwinstaller') }}" data-match="/admin/services/fwinstaller">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16"/></svg>
+			安装系统
+		</a>
+		<a href="{{ dispatcher.build_url('admin/network/network') }}" data-match="/admin/network/">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>
+			网络
+		</a>
+		<a href="{{ dispatcher.build_url('admin/services/reboot') }}" data-match="/admin/services/reboot">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8a8.5 8.5 0 1 1-1 7M4 3v6h6"/></svg>
+			重启
+		</a>
+	</nav>
+{% endif %}
+{% if (ctx.authsession && !blank_page): %}
+<script>L.require('menu-bootdeck');</script>
+{% endif %}
+</body>
+</html>

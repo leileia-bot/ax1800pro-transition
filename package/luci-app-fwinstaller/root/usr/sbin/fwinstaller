@@ -584,8 +584,9 @@ write_gpt() {
 	is_transition_root || fail "当前不是从 p17+p27 过渡固件启动，拒绝写 GPT"
 	N="$(disk_sectors)"
 	[ "$N" -gt $((P29_START + 2048)) ] 2>/dev/null || fail "eMMC 总扇区异常或容量过小: ${N:-unknown}"
-	grep -q '^/dev/mmcblk0p28 ' /proc/mounts && fail "p28 已挂载，请先卸载再写 GPT"
-	grep -q '^/dev/mmcblk0p29 ' /proc/mounts && fail "p29 已挂载，请先卸载再写 GPT"
+	# p29 可能在开机时被 p29-automount 自动挂载，GPT 写入前先卸载工作分区
+	unmount_partition mmcblk0p28 || fail "p28 已挂载且无法卸载，请先手动卸载再写 GPT"
+	unmount_partition mmcblk0p29 || fail "p29 已挂载且无法卸载，请先手动卸载再写 GPT"
 	case "$target" in
 		inextos)
 			G="$GPTDIR/inextos"
@@ -1211,38 +1212,91 @@ kmod_only() {
 	say "===== IMWrt kmod 局部更新完成 ====="
 }
 
+squashfs_magic_at() {
+	f="$1"; off="$2"
+	[ $(( off % 65536 )) -eq 0 ] || return 1
+	m=$(dd if="$f" bs=65536 skip=$(( off / 65536 )) count=1 2>/dev/null | head -c 4)
+	[ "$m" = "hsqs" ]
+}
+
+factory_image_squashfs_offset() {
+	f="$1"
+	[ -r "$f" ] || return 1
+	magic=$(dd if="$f" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
+	[ "$magic" = "d00dfeed" ] || return 1
+	set -- $(dd if="$f" bs=4 skip=1 count=1 2>/dev/null | od -An -tu1)
+	[ "$#" -eq 4 ] || return 1
+	fit_size=$(( $1 * 16777216 + $2 * 65536 + $3 * 256 + $4 ))
+	file_size=$(wc -c < "$f")
+	[ "$fit_size" -ge 4096 ] && [ "$fit_size" -lt "$file_size" ] || return 1
+	# 优先按 1MiB 对齐探测（QCA factory.bin 常见 6MiB/12MiB 偏移），失败再按 64KiB 扫描
+	scan=$(( (fit_size + 1048575) / 1048576 * 1048576 ))
+	while [ "$scan" -le $(( file_size - 1048576 )) ]; do
+		if squashfs_magic_at "$f" "$scan"; then echo "$scan"; return 0; fi
+		scan=$(( scan + 1048576 ))
+	done
+	scan=$(( (fit_size + 65535) / 65536 * 65536 ))
+	while [ "$scan" -le $(( file_size - 1048576 )) ]; do
+		if squashfs_magic_at "$f" "$scan"; then echo "$scan"; return 0; fi
+		scan=$(( scan + 65536 ))
+	done
+	return 1
+}
+
 openwrt_install() {
 	ow_file="$1"
 	HIST_FILE=""; HIST_MODE="openwrt-local"; HIST_TARGET="普通 OpenWrt/ImmortalWrt"; HIST_TAG="local"; HIST_DONE=0
+	IMG_TYPE=""; WORK=""
 	exec >>"$LOG" 2>&1
-	say "===== 安装普通 OpenWrt sysupgrade 到槽 A：$ow_file ====="
-	task_add env_check "检查环境" "检查过渡固件、GPT 与 sysupgrade 文件"
+	say "===== 安装 OpenWrt/ImmortalWrt 固件到槽 A：$ow_file ====="
+	task_add env_check "检查环境" "检查过渡固件、GPT 与目标固件文件"
 	is_transition_root || fail "当前不是从过渡固件启动，拒绝写入槽 A"
 	[ "$(detect_layout)" = legacy ] || fail "当前 GPT 不是兼容布局"
-	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ] || fail "缺少 p16 或 p18"
+	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ] && [ -b /dev/mmcblk0p29 ] || fail "缺少 p16、p18 或 p29"
 	[ -s "$ow_file" ] || fail "固件文件不存在或为空: $ow_file"
 	task_finish env_check 0 0 "布局与文件检查通过"
 
-	set_state running "解析 sysupgrade"
-	task_add unpack "解析 sysupgrade" "定位 kernel/root 并解包到 /tmp"
+	set_state running "解析目标固件"
+	task_add unpack "解析目标固件" "识别 sysupgrade tar 或 QCA factory.bin（FIT+squashfs）"
 	KENTRY=$(tar -tf "$ow_file" 2>/dev/null | grep -E '(^|/)kernel$' | head -1)
 	RENTRY=$(tar -tf "$ow_file" 2>/dev/null | grep -E '(^|/)root$' | head -1)
-	[ -n "$KENTRY" ] && [ -n "$RENTRY" ] || fail "文件不是 OpenWrt sysupgrade tar（缺少 kernel 或 root）"
-	case "$KENTRY" in /*|*..*) fail "sysupgrade 包 entry 不安全: $KENTRY" ;; esac
-	case "$RENTRY" in /*|*..*) fail "sysupgrade 包 entry 不安全: $RENTRY" ;; esac
-	WORK=/tmp/fwinstaller-openwrt
-	rm -rf "$WORK" || fail "清理旧工作目录失败"
-	mkdir -p "$WORK" || fail "创建 $WORK 失败"
-	FREE=$(df -Pm /tmp 2>/dev/null | awk 'NR==2 {print $4}')
-	[ "${FREE:-0}" -ge 96 ] || fail "/tmp 可用空间不足 96MiB（当前 ${FREE:-unknown}）"
-	tar -xf "$ow_file" -C "$WORK" "$KENTRY" "$RENTRY" || fail "解包 sysupgrade kernel/root 失败"
-	KIMG="$WORK/$KENTRY"; RIMG="$WORK/$RENTRY"
-	[ -s "$KIMG" ] && [ -s "$RIMG" ] || fail "解包后缺少 kernel 或 root"
-	task_finish unpack 0 0 "已解包 kernel/root（kernel=$(wc -c < "$KIMG") bytes, root=$(wc -c < "$RIMG") bytes）"
+	if [ -n "$KENTRY" ] && [ -n "$RENTRY" ]; then
+		IMG_TYPE=sysupgrade
+		case "$KENTRY" in /*|*..*) fail "sysupgrade 包 entry 不安全: $KENTRY" ;; esac
+		case "$RENTRY" in /*|*..*) fail "sysupgrade 包 entry 不安全: $RENTRY" ;; esac
+		WORK=/tmp/fwinstaller-openwrt
+		rm -rf "$WORK" || fail "清理旧工作目录失败"
+		mkdir -p "$WORK" || fail "创建 $WORK 失败"
+		FREE=$(df -Pm /tmp 2>/dev/null | awk 'NR==2 {print $4}')
+		[ "${FREE:-0}" -ge 96 ] || fail "/tmp 可用空间不足 96MiB（当前 ${FREE:-unknown}）"
+		tar -xf "$ow_file" -C "$WORK" "$KENTRY" "$RENTRY" || fail "解包 sysupgrade kernel/root 失败"
+		KIMG="$WORK/$KENTRY"; RIMG="$WORK/$RENTRY"
+		[ -s "$KIMG" ] && [ -s "$RIMG" ] || fail "解包后缺少 kernel 或 root"
+		KERN_BYTES=$(wc -c < "$KIMG"); ROOT_BYTES=$(wc -c < "$RIMG")
+		task_finish unpack 0 0 "已解包 sysupgrade kernel/root（kernel=${KERN_BYTES} bytes, root=${ROOT_BYTES} bytes）"
+	else
+		SQOFF=$(factory_image_squashfs_offset "$ow_file") || fail "文件既不是 OpenWrt sysupgrade tar（缺少 kernel/root），也不是 QCA factory.bin（FIT 内核 + squashfs rootfs）"
+		IMG_TYPE=factory
+		FILE_BYTES=$(wc -c < "$ow_file")
+		KERN_BYTES=$SQOFF
+		ROOT_BYTES=$(( FILE_BYTES - SQOFF ))
+		task_finish unpack 0 0 "识别为 QCA factory.bin：FIT 内核 + squashfs rootfs（rootfs 偏移 0x$(printf '%x' "$SQOFF")，root=${ROOT_BYTES} bytes）"
+	fi
 
-	task_add flash "写入 p16+p18" "仅更新槽 A 内核与 rootfs（p17/p27 过渡固件与 p28/p29 保留）"
+	set_state running "准备 p29 数据盘"
+	task_add prep_p29 "准备 p29 自动挂载" "检查 p29 文件系统，必要时格式化为 ext4 数据盘"
+	unmount_partition mmcblk0p29 || fail "p29 已挂载且无法卸载，请先卸载再刷机"
+	P29_GIB=$(gib_from_sectors "$(p29_size)")
+	P29_FS=$(blkid -o value -s TYPE /dev/mmcblk0p29 2>/dev/null | head -n 1)
+	if [ -n "$P29_FS" ]; then
+		task_finish prep_p29 0 0 "保留 p29 现有 ${P29_FS} 文件系统（${P29_GIB} GiB），目标系统启动后自动挂载"
+	else
+		format_ext4_part mmcblk0p29 p29-data prep_p29 || fail "格式化 p29 数据盘失败"
+		task_finish prep_p29 0 0 "p29 已格式化为 ext4 数据盘（${P29_GIB} GiB），目标系统首次启动自动挂载"
+	fi
+
+	task_add flash "写入 p16+p18" "仅更新槽 A 内核与 rootfs（p17/p27 过渡固件与 p28 保留）"
 	set_state running "刷写槽 A p16+p18（请勿断电）"
-	KERN_BYTES=$(wc -c < "$KIMG"); ROOT_BYTES=$(wc -c < "$RIMG")
 	P16_BYTES=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
 	P18_BYTES=$(( $(cat /sys/class/block/mmcblk0p18/size 2>/dev/null || echo 0) * 512 ))
 	[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
@@ -1250,21 +1304,35 @@ openwrt_install() {
 	[ "$ROOT_BYTES" -gt 1048576 ] || fail "root 镜像过小: $ROOT_BYTES"
 	dd if=/dev/zero of=/dev/mmcblk0p16 bs=512 count=8 conv=fsync >>"$LOG" 2>&1 || true
 	task_set flash running -1 0 0 0 "写入 rootfs 到 p18（请勿断电）"
-	if ! dd if="$RIMG" of=/dev/mmcblk0p18 bs=4M conv=fsync >>"$LOG" 2>&1; then
-		task_set flash failed -1 0 0 0 "写入 p18 rootfs 失败"
-		fail "写入 p18 rootfs 失败"
+	if [ "$IMG_TYPE" = factory ]; then
+		if ! dd if="$ow_file" of=/dev/mmcblk0p18 bs=65536 skip=$(( SQOFF / 65536 )) conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p18 rootfs 失败"
+			fail "写入 p18 rootfs 失败"
+		fi
+	else
+		if ! dd if="$RIMG" of=/dev/mmcblk0p18 bs=4M conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p18 rootfs 失败"
+			fail "写入 p18 rootfs 失败"
+		fi
 	fi
 	RSECT=$(( (ROOT_BYTES + 511) / 512 ))
 	RALIGN=$(( (RSECT + 127) / 128 * 128 ))
 	dd if=/dev/zero of=/dev/mmcblk0p18 bs=512 seek="$RALIGN" count=8 conv=fsync >>"$LOG" 2>&1 || true
 	sync
 	task_set flash running -1 0 0 0 "写入 kernel 到 p16（请勿断电）"
-	if ! dd if="$KIMG" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
-		task_set flash failed -1 0 0 0 "写入 p16 内核失败"
-		fail "写入 p16 内核失败"
+	if [ "$IMG_TYPE" = factory ]; then
+		if ! dd if="$ow_file" of=/dev/mmcblk0p16 bs=65536 count=$(( SQOFF / 65536 )) conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
+			fail "写入 p16 内核失败"
+		fi
+	else
+		if ! dd if="$KIMG" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
+			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
+			fail "写入 p16 内核失败"
+		fi
 	fi
 	sync
-	task_finish flash 0 0 "普通 OpenWrt 已写入 p16+p18（p27 过渡固件保留）"
+	task_finish flash 0 0 "OpenWrt/ImmortalWrt 已写入 p16+p18（格式 ${IMG_TYPE}，p27 过渡固件保留）"
 
 	task_add slot "切换启动槽到 A" "写入 bootconfig 槽 0"
 	if [ ! -x /usr/sbin/fwgpt ] || ! /usr/sbin/fwgpt bootslot 0 >>"$LOG" 2>&1; then
@@ -1272,10 +1340,10 @@ openwrt_install() {
 		fail "写入 bootconfig 槽 A 失败；请进 U-Boot 手动切回槽 A"
 	fi
 	task_finish slot 0 0 "bootconfig 已切回槽 A"
-	record_history_ok "写入普通 OpenWrt 到 p16+p18，已切回槽 A"
-	rm -rf "$WORK" 2>/dev/null || true
-	set_state done "普通 OpenWrt 已写入槽 A（p16+p18），即将自动重启"
-	say "===== 普通 OpenWrt 安装完成，即将自动重启进入槽 A ====="
+	record_history_ok "写入普通 OpenWrt/ImmortalWrt 到 p16+p18（${IMG_TYPE}），p29 已准备自动挂载，已切回槽 A"
+	[ -n "$WORK" ] && rm -rf "$WORK" 2>/dev/null || true
+	set_state done "普通 OpenWrt/ImmortalWrt 已写入槽 A（p16+p18），p29 已准备自动挂载，即将自动重启"
+	say "===== OpenWrt/ImmortalWrt 安装完成，即将自动重启进入槽 A ====="
 	schedule_reboot
 }
 

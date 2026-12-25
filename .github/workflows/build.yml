@@ -97,7 +97,7 @@ jobs:
             echo "- OpenWrt ${OPENWRT_BRANCH}: \`${OPENWRT_COMMIT}\`"
             echo "- 内核: \`${K}\`"
             echo "- DaeStudio: \`${PLUGIN_DAESTUDIO_VERSION}\` / dae: \`${PLUGIN_DAE_VERSION}\`"
-            echo "- Vantage: \`${PLUGIN_VANTAGE_VERSION}\`"
+            echo "- Theme: Bootdeck (local package luci-theme-bootdeck)"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Apply board patches
@@ -145,10 +145,19 @@ jobs:
           find ../package -mindepth 1 -maxdepth 1 -exec cp -r {} ./package/ \;
           mkdir -p files
           cp -a ../files/. files/
-          chmod 755 files/etc/uci-defaults/99-enable-wifi files/usr/sbin/ax1800-wifi-defaults files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
+          chmod 755 files/etc/uci-defaults/99-enable-wifi files/usr/sbin/ax1800-wifi-defaults files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi files/etc/init.d/p29-automount
+          chmod 755 package/luci-theme-bootdeck/root/etc/uci-defaults/30_luci-theme-bootdeck
           test -x files/etc/uci-defaults/99-enable-wifi
           test -x files/usr/sbin/ax1800-wifi-defaults
           test -x files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
+          test -x files/etc/init.d/p29-automount
+          test -L files/etc/rc.d/S99p29-automount
+          test -x package/luci-theme-bootdeck/root/etc/uci-defaults/30_luci-theme-bootdeck
+          test -f package/luci-theme-bootdeck/htdocs/luci-static/bootdeck/bootdeck.css
+          test -f package/luci-theme-bootdeck/htdocs/luci-static/resources/menu-bootdeck.js
+          test -f package/luci-theme-bootdeck/ucode/template/themes/bootdeck/header.ut
+          test -f package/luci-theme-bootdeck/ucode/template/themes/bootdeck/footer.ut
+          test -f package/luci-theme-bootdeck/ucode/template/themes/bootdeck/sysauth.ut
           test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin
           cmp -s ../repartition/gpt/inextos/gpt.bin package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin || { echo "ERROR: fwinstaller GPT 模板与 repartition/gpt 不一致"; exit 1; }
           test -f package/fwgpt/Makefile && test -f package/fwgpt/src/fwgpt.c
@@ -213,7 +222,7 @@ jobs:
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_luci-ssl=y
           CONFIG_PACKAGE_luci-theme-bootstrap=y
-          CONFIG_PACKAGE_luci-theme-vantage=y
+          CONFIG_PACKAGE_luci-theme-bootdeck=y
           CONFIG_PACKAGE_luci-app-firewall=y
           CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_LUCI_LANG_zh_Hans=y
@@ -297,7 +306,7 @@ jobs:
           for p in luci-app-openclash clash-meta-core; do
             sed -i "s/^CONFIG_PACKAGE_$p=[ym]$/# CONFIG_PACKAGE_$p is not set/" .config
           done
-          for p in luci luci-theme-vantage luci-app-fwinstaller daed-next luci-app-daed-next daestudio-runtime \
+          for p in luci luci-theme-bootdeck luci-app-fwinstaller daed-next luci-app-daed-next daestudio-runtime \
                    wpad-openssl kmod-ath11k-ahb ath11k-firmware-ipq6018 ipq-wifi-jdcloud_re-ss-01 \
                    kmod-tun kmod-veth kmod-sched-bpf kmod-nft-tproxy xz curl unzip fwgpt e2fsprogs blkid kmod-fs-ext4; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "ERROR: 必需包未选中: $p"; exit 1; }
@@ -358,7 +367,7 @@ jobs:
           [ -n "$MANIFEST" ] && [ -f "$MANIFEST" ] || { echo "ERROR: 找不到 manifest"; exit 1; }
           ls -lh "$FACTORY" "$SYSUM" "$MANIFEST"
           # manifest 终检：必需插件在、OpenClash 不在
-          for p in luci-theme-vantage luci-app-fwinstaller daed-next luci-app-daed-next daestudio-runtime wpad-openssl; do
+          for p in luci-theme-bootdeck luci-theme-bootstrap luci-app-fwinstaller daed-next luci-app-daed-next daestudio-runtime wpad-openssl; do
             grep -q "^$p " "$MANIFEST" || { echo "ERROR: manifest 缺少 $p"; exit 1; }
           done
           if grep -qiE '^luci-app-openclash |^clash-meta-core ' "$MANIFEST"; then echo "ERROR: manifest 出现 OpenClash"; exit 1; fi
@@ -388,6 +397,21 @@ jobs:
           ! grep -qi 'fnos' "$FW_BIN_R" "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 仍包含已删除的 fnOS 支持"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 版本卡片未展开 rows"; exit 1; }
           echo "OK: 固件安装器进度条文件已打包"
+
+          # Bootdeck 主题终检：主题包、模板、静态资源和默认主题脚本都已进 rootfs
+          THEME_CSS_R=$(find build_dir -path '*/luci-static/bootdeck/bootdeck.css' | head -1)
+          THEME_JS_R=$(find build_dir -path '*/resources/menu-bootdeck.js' | head -1)
+          THEME_HDR_R=$(find build_dir -path '*/template/themes/bootdeck/header.ut' | head -1)
+          THEME_SYS_R=$(find build_dir -path '*/template/themes/bootdeck/sysauth.ut' | head -1)
+          THEME_DEF_R=$(find build_dir -path '*/uci-defaults/30_luci-theme-bootdeck' | head -1)
+          for f in "$THEME_CSS_R" "$THEME_JS_R" "$THEME_HDR_R" "$THEME_SYS_R" "$THEME_DEF_R"; do
+            [ -n "$f" ] && [ -f "$f" ] || { echo "ERROR: rootfs 缺少 Bootdeck 主题文件"; exit 1; }
+          done
+          grep -q 'rcf-deck' "$THEME_CSS_R" || { echo "ERROR: Bootdeck CSS 缺少安装器 deck 样式"; exit 1; }
+          grep -q 'bd-rail' "$THEME_HDR_R" && grep -q 'bd-login-shell' "$THEME_SYS_R" || { echo "ERROR: Bootdeck 模板结构异常"; exit 1; }
+          grep -q 'bootdeck' "$THEME_DEF_R" || { echo "ERROR: Bootdeck 默认主题脚本异常"; exit 1; }
+          ! grep -q 'luci-theme-vantage' "$MANIFEST" || { echo "ERROR: manifest 仍包含 Vantage"; exit 1; }
+          echo "OK: Bootdeck 主题文件已打包"
 
           # 双启动 GPT 下 p16 内核槽为 64MiB（兼容旧 12MiB 打包）
           FIT=$(find build_dir -path "*linux-qualcommax_ipq60xx/linux-${KERNEL_VERSION}*" -name 'Image-uImage.itb' 2>/dev/null | head -1)
@@ -422,7 +446,7 @@ jobs:
             echo "TARGET=${TARGET}"
             echo "RELEASE_TAG=${RELEASE_TAG}"
             echo "OPENCLASH=disabled"
-            echo "THEME=luci-theme-vantage-${PLUGIN_VANTAGE_VERSION}"
+            echo "THEME=luci-theme-bootdeck-1.0.0 (local)"
             echo "DAESTUDIO=daed-next-${PLUGIN_DAESTUDIO_VERSION} + dae-${PLUGIN_DAE_VERSION}"
           } > ../release/build-versions.txt
           (cd ../release && sha256sum * > sha256sums.txt)
@@ -451,9 +475,11 @@ jobs:
             2) 选择 iNextOS 主线测试版或 IMWrt WiFi-YES/WiFi-NO 并点击「刷入此版本」。每次安装先格式化 p28 和 p29：
                - iNextOS：下载并写入 p16 内核和 p29 rootfs（保留 p17/p18/p27），完成后自动把 bootconfig 切回槽 A，p28 工作区清理，手动重启；
                - IMWrt：下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/（覆盖旧 packages/），解出 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，再切回槽 A 并自动重启；p29 保持空数据盘，p27 过渡固件保留。
-          - 固件安装器进度条：格式化、逐文件下载、校验、解压与刷写逐步显示进度卡片，下载实时显示百分比、大小、速度与耗时，原始日志折叠保留。
+          - 固件安装器（Bootdeck 控制台）：改为「系统安装 / 启动与槽位 / 维护与日志」三页；顶部四项仪表显示当前槽、GPT、内核与 eMMC 健康；系统卡片区分 iNextOS / IMWrt WiFi-YES / WiFi-NO / 普通 OpenWrt；槽 A/B 独立卡片支持切槽重启与固定默认槽；执行任务时底部常驻进度 Dock，格式化、逐文件下载、校验、解压与刷写逐步显示进度，下载实时显示百分比、大小、速度与耗时，原始日志折叠保留。
+          - 普通 OpenWrt / ImmortalWrt 安装：支持标准 sysupgrade tar 与 QCA factory.bin（自动解析 FIT 内核与 squashfs 偏移直接写 p16 + p18）；p29 无文件系统时自动准备 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载。
+          - 过渡固件启动后由 p29-automount 自动挂载已有有效文件系统的 p29 数据盘；p29 仍为 raw 时跳过，不自动格式化。
           - 仅支持 iNextOS 主线测试版与 IMWrt（WiFi-YES / WiFi-NO）；旧稳定版/快照版与 fnOS 已停止维护并移除入口。
-          - 主题：luci-theme-vantage v${PLUGIN_VANTAGE_VERSION}；无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。
+          - 主题：自研 **Bootdeck** 恢复主题（luci-theme-bootdeck）：深色引导台外观、移动端抽屉 + 底部快捷栏、顶栏实时启动槽状态、登录页与通用 LuCI 控件适配；告别第三方 Vantage，构建不再从上游覆盖主题。无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。
           - 代理面板：DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} 面板 + dae v${PLUGIN_DAE_VERSION} 数据面 + geoip/geosite），端口 :2023；未安装 OpenClash。
           - 仓库分工：本工作流只构建过渡固件；双启动 U-Boot 由 build-uboot 单独发布，GPT 模板/fwgpt 工具由 build-gpt 单独发布。U-Boot 与 GPT 工作流均无定时任务，不参与每月 1 日自动构建。
           - 每月 1 日北京时间 08:00 自动重编本过渡固件：拉取最新 OpenWrt 25.12 源码与插件 Release；发布页 / Tag / 工作流记录按家族仅保留最新一条。

@@ -3,38 +3,53 @@
 'require fs';
 'require poll';
 
+/*
+ * AX1800 Pro transition firmware — Bootdeck installer view.
+ *
+ * The page is arranged like a recovery bootloader:
+ *   1. System install deck (iNextOS / IMWrt / generic OpenWrt)
+ *   2. Boot slot deck (slot A / slot B)
+ *   3. Maintenance deck (progress, logs, backups, mirror)
+ *
+ * All backend commands and status/task formats are unchanged.
+ */
+
 var TASK_CSS = [
-	'.fwi-empty{padding:14px;border:1px dashed #cbd5e1;border-radius:10px;background:#f8fafc;color:#64748b;font-size:13px;}',
-	'.fwi-task{border:1px solid #cbd5e1;border-radius:10px;padding:12px 14px;margin:10px 0;background:#fff;transition:border-color .2s,background .2s;}',
-	'.fwi-task.is-running{border-color:#60a5fa;background:#f8fbff;box-shadow:0 0 0 1px rgba(96,165,250,.15);}',
-	'.fwi-task.is-done{border-color:#86efac;background:#f0fdf4;}',
-	'.fwi-task.is-failed{border-color:#fca5a5;background:#fef2f2;}',
+	'.fwi-list{display:flex;flex-direction:column;gap:8px;}',
+	'.fwi-empty{padding:16px 14px;border:1px dashed var(--bd-border-strong,#2b5267);border-radius:11px;background:var(--bd-bg-soft,#0a1721);color:var(--bd-muted,#7b98a8);font-size:12.5px;text-align:center;line-height:1.55;}',
+	'.fwi-task{border:1px solid var(--bd-border,#1d3848);border-radius:11px;padding:11px 12px;margin:0;background:var(--bd-surface-2,#122634);transition:border-color .2s,background .2s;}',
+	'.fwi-task.is-running{border-color:rgba(45,212,191,.5);background:rgba(45,212,191,.06);box-shadow:0 0 0 1px rgba(45,212,191,.1);}',
+	'.fwi-task.is-done{border-color:rgba(52,211,153,.4);background:rgba(52,211,153,.055);}',
+	'.fwi-task.is-failed{border-color:rgba(251,113,133,.45);background:rgba(251,113,133,.07);}',
 	'.fwi-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:8px;}',
-	'.fwi-name{display:flex;align-items:center;gap:8px;min-width:0;font-size:13px;font-weight:600;color:#0f172a;word-break:break-all;line-height:1.4;}',
-	'.fwi-icon{flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:#fff;background:#94a3b8;}',
-	'.is-running .fwi-icon{background:#2563eb;animation:fwi-spin 1.8s linear infinite;}',
-	'.is-done .fwi-icon{background:#16a34a;}',
-	'.is-failed .fwi-icon{background:#dc2626;}',
-	'.fwi-right{flex:0 0 auto;font-size:12px;color:#475569;font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:2px;}',
-	'.fwi-track{position:relative;height:10px;border-radius:999px;background:#e2e8f0;overflow:hidden;}',
-	'.fwi-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#3b82f6,#06b6d4);transition:width .35s ease;}',
-	'.is-done .fwi-fill{background:linear-gradient(90deg,#22c55e,#16a34a);}',
-	'.is-failed .fwi-fill{background:linear-gradient(90deg,#ef4444,#dc2626);}',
-	'.fwi-track.is-indet .fwi-fill{width:100%!important;background:repeating-linear-gradient(45deg,#93c5fd 0 12px,#bfdbfe 12px 24px);background-size:34px 34px;animation:fwi-slide 1s linear infinite;transition:none;}',
-	'@keyframes fwi-slide{from{background-position:0 0;}to{background-position:34px 0;}}',
+	'.fwi-name{display:flex;align-items:center;gap:8px;min-width:0;font-size:12.5px;font-weight:650;color:var(--bd-text,#e8f3f7);word-break:break-word;line-height:1.4;}',
+	'.fwi-icon{flex:0 0 auto;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:750;color:#04221f;background:var(--bd-muted,#7b98a8);}',
+	'.is-running .fwi-icon{background:var(--bd-accent,#2dd4bf);animation:fwi-spin 1.8s linear infinite;}',
+	'.is-done .fwi-icon{background:var(--bd-ok,#34d399);}',
+	'.is-failed .fwi-icon{background:var(--bd-danger,#fb7185);color:#2a0710;}',
+	'.fwi-right{flex:0 0 auto;font-size:11.5px;color:var(--bd-text-2,#b3c8d3);font-variant-numeric:tabular-nums;white-space:nowrap;padding-top:2px;font-family:var(--bd-mono,ui-monospace,monospace);}',
+	'.fwi-track{position:relative;height:8px;border-radius:999px;background:var(--bd-surface-3,#183140);overflow:hidden;}',
+	'.fwi-fill{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--bd-accent,#2dd4bf),#38bdf8);transition:width .35s ease;}',
+	'.is-done .fwi-fill{background:linear-gradient(90deg,#34d399,#10b981);}',
+	'.is-failed .fwi-fill{background:linear-gradient(90deg,#fb7185,#e11d48);}',
+	'.fwi-track.is-indet .fwi-fill{width:100%!important;background:repeating-linear-gradient(45deg,rgba(45,212,191,.85) 0 10px,rgba(45,212,191,.28) 10px 20px);background-size:28px 28px;animation:fwi-slide 1s linear infinite;transition:none;}',
+	'@keyframes fwi-slide{from{background-position:0 0;}to{background-position:28px 0;}}',
 	'@keyframes fwi-spin{from{transform:rotate(0deg);}to{transform:rotate(360deg);}}',
-	'.fwi-meta{margin-top:6px;font-size:12px;color:#334155;font-variant-numeric:tabular-nums;line-height:1.4;word-break:break-word;}',
-	'.fwi-detail{margin-top:3px;font-size:12px;color:#64748b;line-height:1.45;word-break:break-word;}',
-	'.is-failed .fwi-detail{color:#b91c1c;}',
-	'.fwi-result{display:none;margin:10px 0;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:600;line-height:1.5;}',
-	'.fwi-result.is-done{border:1px solid #16a34a;background:#dcfce7;color:#166534;}',
-	'.fwi-result.is-failed{border:1px solid #dc2626;background:#fee2e2;color:#991b1b;}',
-	'.fwi-input{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;font-family:monospace;background:#fff;}',
-	'.fwi-pre{margin:8px 0 0;padding:10px 12px;background:#0f172a;color:#e2e8f0;border-radius:8px;max-height:260px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.45;}',
-	'.fwi-card{border:1px solid #cbd5e1;border-radius:10px;padding:16px;margin:12px 0;background:#f8fafc;}',
-	'.fwi-h{font-size:16px;font-weight:600;margin-bottom:4px;}',
-	'.fwi-desc{font-size:13px;color:#475569;margin-bottom:6px;line-height:1.55;}'
+	'.fwi-meta{margin-top:6px;font-size:11.5px;color:var(--bd-text-2,#b3c8d3);font-variant-numeric:tabular-nums;line-height:1.45;word-break:break-word;font-family:var(--bd-mono,ui-monospace,monospace);}',
+	'.fwi-detail{margin-top:3px;font-size:11.5px;color:var(--bd-muted,#7b98a8);line-height:1.5;word-break:break-word;}',
+	'.is-failed .fwi-detail{color:var(--bd-danger,#fb7185);}',
+	'.fwi-result{display:none;margin:0 0 10px;padding:11px 13px;border-radius:10px;font-size:13px;font-weight:650;line-height:1.55;}',
+	'.fwi-result.is-done{border:1px solid rgba(52,211,153,.42);background:rgba(52,211,153,.09);color:var(--bd-ok,#34d399);}',
+	'.fwi-result.is-failed{border:1px solid rgba(251,113,133,.45);background:rgba(251,113,133,.09);color:var(--bd-danger,#fb7185);}',
+	'.fwi-pre{margin:0;padding:11px 12px;max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:var(--bd-mono,ui-monospace,monospace);font-size:11.5px;line-height:1.55;background:var(--bd-code-bg,#050d13);color:var(--bd-text-2,#b3c8d3);border:1px solid var(--bd-border,#1d3848);border-radius:10px;}'
 ].join('\n');
+
+var LIFE_LABELS = {
+	'0x01': '0–10%', '0x02': '10–20%', '0x03': '20–30%', '0x04': '30–40%',
+	'0x05': '40–50%', '0x06': '50–60%', '0x07': '60–70%', '0x08': '70–80%',
+	'0x09': '80–90%', '0x0a': '90–100%'
+};
+var EOL_LABELS = { '0x01': '正常', '0x02': '接近寿命终点', '0x03': '寿命告急' };
 
 function parseKV(text) {
 	var out = {};
@@ -85,16 +100,9 @@ function stateLabel(s) {
 	case 'idle': return '空闲';
 	case 'starting': return '启动中';
 	case 'running': return '执行中';
-	case 'done': return '完成（请按提示操作）';
+	case 'done': return '已完成';
 	case 'failed': return '失败';
 	default: return s || '空闲';
-	}
-}
-function layoutLabel(l, st) {
-	switch (l) {
-	case 'legacy':
-		return '兼容布局：p27 过渡 1GiB + p28 3GiB + p29 ' + ((st && st.p29_gib) ? st.p29_gib : '?') + 'GiB（iNextOS / IMWrt 共用）';
-	default: return '未识别的 GPT 布局';
 	}
 }
 function fmtBytes(b) {
@@ -119,67 +127,266 @@ function fmtDuration(sec) {
 	return ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2);
 }
 
-return view.extend({
-	render: function() {
-		var statusEl, stepEl, layoutEl, kernelEl, slotInfoEl, emmcEl, logEl, taskListEl, emptyEl, resultEl, logDetails;
-		var preflightEl, historyEl, backupsEl, mirrorInput, openwrtPath, lastLog = '';
-		var btnGpt, btnInxMainlineFw, btnImwrtYesFw, btnImwrtNoFw, btnOpenwrt, btnRestoreInx, btnRestoreImwrt;
-		var btnRefreshTags, btnReboot, btnBootA, btnBootB, btnPinA, btnPinB, btnReloadHist, btnSaveMirror;
-		var tagInxMainline, tagImwrtYes, tagImwrtNo;
-		var slotOk = { a: true, b: true };
-		var taskNodes = {}, currentJobKey = null;
+function slotLabel(slot) {
+	if (slot === 'A') return '槽 A';
+	if (slot === 'B') return '槽 B';
+	return '未知';
+}
+function slotDetail(slot) {
+	if (slot === 'B') return 'p17 内核 · p27 rootfs_1（过渡固件）';
+	if (slot === 'A') return 'p16 内核 · p18 rootfs 或 p29（目标系统）';
+	return 'cmdline 未匹配到 p18/p27/p29';
+}
+function parseEmmc(raw) {
+	var out = { life: 'unknown', eol: 'unknown', errs: '0' };
+	String(raw || '').split(';').forEach(function(part) {
+		var i = part.indexOf('=');
+		if (i < 0) return;
+		var k = part.slice(0, i).trim(), v = part.slice(i + 1).trim();
+		if (k === 'life') out.life = (v.split(/\s+/)[0] || 'unknown').toLowerCase();
+		else if (k === 'pre_eol') out.eol = v.toLowerCase();
+		else if (k === 'dmesg_errors') out.errs = v || '0';
+	});
+	return out;
+}
 
+return view.extend({
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null,
+
+	render: function() {
+		/* ------------------------------------------------------------ refs */
+		var statusEl, stepEl, refreshBtn, btnRefreshTags;
+		var slotMetricValue, slotMetricSub, layoutMetricValue, layoutMetricSub, layoutMetricBox, kernelMetricValue, emmcMetricValue, emmcMetricSub, emmcMetricBox, slotValidityEl;
+		var setupBar, setupTitle, setupSub, btnGpt;
+		var slotAEl, slotBEl;
+		var btnBootA, btnBootB, btnPinA, btnPinB, btnReboot;
+		var emptyEl, resultEl, taskListEl, preflightEl, logEl, logDetails, progressStatusEl;
+		var historyEl, backupsEl, btnReloadHist, btnRestoreInx, btnRestoreImwrt;
+		var mirrorInput, btnSaveMirror;
+		var openwrtPath, btnOpenwrt, btnOpenwrtLocal;
+		var btnInxMainlineFw, btnImwrtYesFw, btnImwrtNoFw;
+		var tagInxMainline, tagImwrtYes, tagImwrtNo;
+		var dock, dockIcon, dockTitle, dockPct, dockStep, dockBar, dockFill, dockViewBtn, dockCloseBtn;
+		var tabsEl, tabButtons = [], tabPanels = [];
+
+		/* ------------------------------------------------------------ state */
+		var activeTab = 'install';
+		var lastStatus = { state: 'idle', running: '0', layout: 'unknown' };
+		var lastTasks = [];
+		var lastLog = '';
+		var slotOk = { a: true, b: true };
+		var taskNodes = {};
+		var currentJobKey = null;
+		var dockDismissed = false;
+		var localButtons = [];
+		var preflightButtons = [];
+
+		/* ------------------------------------------------------------ modal */
+		function confirmDialog(opts) {
+			opts = opts || {};
+			return new Promise(function(resolve) {
+				var finished = false;
+				var scrim = E('div', { 'class': 'rcf-modal-scrim' });
+				function close(value) {
+					if (finished) return;
+					finished = true;
+					document.removeEventListener('keydown', onKey, true);
+					if (scrim.parentNode) scrim.parentNode.removeChild(scrim);
+					resolve(value);
+				}
+				function onKey(ev) {
+					if (ev.key === 'Escape') { ev.preventDefault(); close(false); }
+				}
+				var cancelBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost', 'click': function() { close(false); } }, [ opts.cancelLabel || '取消' ]);
+				var okBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ' + (opts.single ? 'primary' : (opts.danger ? 'danger' : 'primary')), 'click': function() { close(true); } }, [ opts.confirmLabel || (opts.single ? '知道了' : '确认') ]);
+				var modal = E('div', { 'class': 'rcf-modal' + (opts.danger ? ' danger' : ''), 'role': 'dialog', 'aria-modal': 'true', 'aria-label': opts.title || '确认' }, [
+					E('div', { 'class': 'rcf-modal-head' }, [
+						E('div', { 'class': 'rcf-modal-icon', 'aria-hidden': 'true' }, [ opts.danger ? '!' : (opts.single ? 'i' : '?') ]),
+						E('h3', {}, [ opts.title || '确认操作' ])
+					]),
+					E('div', { 'class': 'rcf-modal-body' }, [ opts.message || '' ]),
+					E('div', { 'class': 'rcf-modal-foot' }, opts.single ? [ okBtn ] : [ cancelBtn, okBtn ])
+				]);
+				scrim.appendChild(modal);
+				scrim.addEventListener('click', function(ev) { if (ev.target === scrim) close(false); });
+				document.addEventListener('keydown', onKey, true);
+				document.body.appendChild(scrim);
+				window.setTimeout(function() { try { okBtn.focus(); } catch (e) {} }, 20);
+			});
+		}
+		function alertDialog(title, message) {
+			return confirmDialog({ title: title || '提示', message: message || '', single: true, confirmLabel: '知道了' });
+		}
+
+		/* ------------------------------------------------------------ helpers */
+		function nodeText(tag, cls, text) {
+			return E(tag, cls ? { 'class': cls } : {}, [ text == null ? '' : String(text) ]);
+		}
 		function setTagDefault(input, val) {
 			if (!input || input.dataset.edited === '1') return;
 			input.value = val || '';
 		}
+
+		function aggregatePct(tasks) {
+			if (!tasks || !tasks.length) return -1;
+			var values = [];
+			tasks.forEach(function(t) {
+				if (t.state === 'done') values.push(100);
+				else if (t.state === 'failed') values.push(t.percent >= 0 ? Math.max(0, Math.min(100, t.percent)) : 100);
+				else if (t.percent >= 0) values.push(Math.max(0, Math.min(100, t.percent)));
+			});
+			if (!values.length) return -1;
+			var sum = values.reduce(function(a, b) { return a + b; }, 0);
+			return Math.round(sum / values.length);
+		}
+
+		function switchTab(name, scroll) {
+			activeTab = name;
+			tabButtons.forEach(function(b) {
+				var on = b.getAttribute('data-tab') === name;
+				b.classList.toggle('is-active', on);
+				b.setAttribute('aria-selected', on ? 'true' : 'false');
+				b.tabIndex = on ? 0 : -1;
+			});
+			tabPanels.forEach(function(p) { p.hidden = p.getAttribute('data-panel') !== name; });
+			if (scroll) {
+				var target = document.getElementById('rcf-deck-tabs');
+				if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			}
+			updateDock(lastStatus, lastTasks);
+		}
+
+		/* ------------------------------------------------------------ status */
 		function applyStatus(st) {
+			lastStatus = st || lastStatus;
+			st = lastStatus;
 			var state = st.state || 'idle';
 			var busy = (st.running === '1') || state === 'starting' || state === 'running';
-			var layout = st.layout || 'unknown';
-			var ready = layout === 'legacy';
+			var ready = st.layout === 'legacy';
+			var slot = st.slot_current || 'unknown';
 			slotOk.a = st.slot_a_ok !== '0';
 			slotOk.b = st.slot_b_ok !== '0';
+
 			if (statusEl) {
+				statusEl.setAttribute('data-state', busy ? 'running' : (state === 'failed' ? 'failed' : (state === 'done' ? 'done' : 'idle')));
 				statusEl.textContent = stateLabel(state);
-				statusEl.style.color = (state === 'failed') ? '#b91c1c' : (state === 'done') ? '#15803d' : (busy ? '#b45309' : '#1f2937');
 			}
-			if (stepEl) stepEl.textContent = st.step || '等待操作';
-			if (layoutEl) layoutEl.textContent = layoutLabel(layout, st);
-			if (kernelEl) kernelEl.textContent = st.kernel || '';
-			if (slotInfoEl) {
-				slotInfoEl.textContent = '启动槽校验：槽 A ' + (slotOk.a ? '✓' : '✗') + ' / 槽 B ' + (slotOk.b ? '✓' : '✗') + '，当前运行槽 ' + (st.slot_current || 'unknown');
-				slotInfoEl.style.color = (slotOk.a && slotOk.b) ? '#166534' : '#b45309';
+			if (stepEl) stepEl.textContent = '状态：' + stateLabel(state) + ' · ' + (st.step || '等待操作');
+			if (progressStatusEl) {
+				progressStatusEl.textContent = '状态：' + stateLabel(state) + ' · ' + (st.step || '等待操作');
 			}
-			if (emmcEl) emmcEl.textContent = 'eMMC 健康：' + (st.emmc_health || 'unknown');
+
+			/* hero metrics */
+			if (slotMetricValue) slotMetricValue.textContent = slot === 'unknown' ? '未知' : slotLabel(slot);
+			if (slotMetricSub) slotMetricSub.textContent = slotDetail(slot);
+			if (kernelMetricValue) kernelMetricValue.textContent = st.kernel || '未知';
+			if (layoutMetricValue) {
+				layoutMetricValue.textContent = ready ? '兼容布局' : '未识别';
+				layoutMetricValue.classList.toggle('rcf-good', ready);
+				layoutMetricValue.classList.toggle('rcf-warn', !ready);
+			}
+			if (layoutMetricSub) {
+				layoutMetricSub.textContent = ready
+					? 'p27 1 GiB · p28 3 GiB · p29 ' + (st.p29_gib || '?') + ' GiB'
+					: '需要先写入兼容 GPT 布局';
+			}
+			if (layoutMetricBox) layoutMetricBox.classList.toggle('rcf-metric-warn', !ready);
+			if (emmcMetricValue && emmcMetricSub) {
+				var em = parseEmmc(st.emmc_health);
+				var lifeTxt = LIFE_LABELS[em.life] || null;
+				var eolTxt = EOL_LABELS[em.eol] || null;
+				var errs = parseInt(em.errs, 10) || 0;
+				emmcMetricValue.textContent = lifeTxt ? ('寿命已用 ' + lifeTxt) : '寿命未知';
+				emmcMetricValue.classList.remove('rcf-good', 'rcf-warn', 'rcf-bad');
+				emmcMetricValue.classList.add((em.eol === '0x03' || errs > 0) ? 'rcf-bad' : (em.eol === '0x02' || em.life >= '0x07') ? 'rcf-warn' : 'rcf-good');
+				var subParts = [];
+				subParts.push('Pre-EOL ' + (eolTxt || '未知'));
+				if (errs > 0) subParts.push('dmesg 错误 ' + errs);
+				else subParts.push('内核日志无 MMC 错误');
+				emmcMetricSub.textContent = subParts.join(' · ');
+			}
+
+			/* setup bar: initialise or rewrite GPT */
+			if (setupBar && setupTitle && setupSub && btnGpt) {
+				if (ready) {
+					setupTitle.textContent = 'GPT 兼容布局已就绪';
+					setupSub.textContent = 'p27 过渡 1 GiB · p28 下载区 3 GiB · p29 数据盘 ' + (st.p29_gib || '?') + ' GiB。仅首次迁移或分区异常时需要重写。';
+					btnGpt.textContent = '重写兼容 GPT';
+					btnGpt.className = 'rcf-btn ghost';
+				} else {
+					setupTitle.textContent = '第一步：初始化 GPT 布局';
+					setupSub.textContent = '当前未识别到兼容 GPT。先写入 p27/p28/p29 布局，手动重启回到本过渡固件后，再安装目标系统。';
+					btnGpt.textContent = '刷入兼容 GPT';
+					btnGpt.className = 'rcf-btn primary';
+				}
+			}
+
+			/* validity chips under hero */
+			if (slotValidityEl) {
+				slotValidityEl.textContent = '';
+				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip ' + (slotOk.a ? 'ok' : 'bad') }, [ '槽 A ' + (slotOk.a ? '可启动' : '校验失败') ]));
+				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip ' + (slotOk.b ? 'ok' : 'bad') }, [ '槽 B ' + (slotOk.b ? '可启动' : '校验失败') ]));
+				if (slot === 'A' || slot === 'B') slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip info' }, [ '当前运行：' + slotLabel(slot) ]));
+				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain ' + (ready ? 'ok' : 'warn') }, [ ready ? 'GPT 已匹配' : 'GPT 未初始化' ]));
+				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain' + (state === 'failed' ? ' bad' : '') }, [ state === 'failed' ? '上次任务失败' : (busy ? '任务执行中' : '安装器空闲') ]));
+			}
+
+			/* slot cards */
+			[ [ slotAEl, 'A' ], [ slotBEl, 'B' ] ].forEach(function(pair) {
+				var el = pair[0], key = pair[1];
+				if (!el) return;
+				var current = (slot === key);
+				var ok = (key === 'A') ? slotOk.a : slotOk.b;
+				el.classList.toggle('is-current', current);
+				el.classList.toggle('is-invalid', !ok);
+				var curChip = el.querySelector('[data-current-chip]');
+				if (curChip) curChip.hidden = !current;
+				var validChip = el.querySelector('[data-valid-chip]');
+				if (validChip) {
+					validChip.textContent = ok ? '校验通过' : '校验失败';
+					validChip.className = 'rcf-chip ' + (ok ? 'ok' : 'bad');
+				}
+			});
+
+			/* inputs */
 			setTagDefault(tagInxMainline, st.inextos_mainline_tag || '');
 			setTagDefault(tagImwrtYes, st.imwrt_yes_tag || '');
 			setTagDefault(tagImwrtNo, st.imwrt_no_tag || '');
 			if (mirrorInput && mirrorInput.dataset.edited !== '1' && st.mirror !== undefined) mirrorInput.value = st.mirror || '';
-			if (btnGpt) btnGpt.disabled = busy;
+
+			/* buttons */
+			var installDisabled = busy || !ready;
+			if (refreshBtn) refreshBtn.disabled = busy;
 			if (btnRefreshTags) btnRefreshTags.disabled = busy;
-			if (btnInxMainlineFw) btnInxMainlineFw.disabled = busy || !ready;
-			if (btnImwrtYesFw) btnImwrtYesFw.disabled = busy || !ready;
-			if (btnImwrtNoFw) btnImwrtNoFw.disabled = busy || !ready;
-			if (btnOpenwrt) btnOpenwrt.disabled = busy || !ready;
+			if (btnGpt) btnGpt.disabled = busy;
+			if (btnInxMainlineFw) btnInxMainlineFw.disabled = installDisabled;
+			if (btnImwrtYesFw) btnImwrtYesFw.disabled = installDisabled;
+			if (btnImwrtNoFw) btnImwrtNoFw.disabled = installDisabled;
+			if (btnOpenwrt) btnOpenwrt.disabled = installDisabled;
+			if (btnOpenwrtLocal) btnOpenwrtLocal.disabled = installDisabled;
+			localButtons.forEach(function(b) { b.disabled = installDisabled; });
+			preflightButtons.forEach(function(b) { b.disabled = busy; });
 			if (btnBootA) btnBootA.disabled = busy || !slotOk.a;
 			if (btnPinA) btnPinA.disabled = busy || !slotOk.a;
 			if (btnBootB) btnBootB.disabled = busy || !slotOk.b;
 			if (btnPinB) btnPinB.disabled = busy || !slotOk.b;
 			if (btnReboot) btnReboot.disabled = busy;
-			if (btnRestoreInx) btnRestoreInx.disabled = busy || !ready;
-			if (btnRestoreImwrt) btnRestoreImwrt.disabled = busy || !ready;
+			if (btnRestoreInx) btnRestoreInx.disabled = installDisabled;
+			if (btnRestoreImwrt) btnRestoreImwrt.disabled = installDisabled;
 			if (btnSaveMirror) btnSaveMirror.disabled = busy;
 		}
 
+		/* ------------------------------------------------------------ tasks */
 		function createTaskNode(t) {
-			var icon = E('span', { 'class': 'fwi-icon' }, '↻');
-			var title = E('span', { 'class': 'fwi-title' }, t.title);
-			var right = E('span', { 'class': 'fwi-right' }, '');
+			var icon = E('span', { 'class': 'fwi-icon' }, [ '↻' ]);
+			var title = E('span', { 'class': 'fwi-title' }, [ t.title ]);
+			var right = E('span', { 'class': 'fwi-right' }, [ '' ]);
 			var fill = E('div', { 'class': 'fwi-fill' });
 			var track = E('div', { 'class': 'fwi-track' }, [ fill ]);
-			var meta = E('div', { 'class': 'fwi-meta' }, '');
-			var detail = E('div', { 'class': 'fwi-detail' }, '');
+			var meta = E('div', { 'class': 'fwi-meta' }, [ '' ]);
+			var detail = E('div', { 'class': 'fwi-detail' }, [ '' ]);
 			var card = E('div', { 'class': 'fwi-task is-running' }, [
 				E('div', { 'class': 'fwi-head' }, [
 					E('div', { 'class': 'fwi-name' }, [ icon, title ]),
@@ -250,28 +457,30 @@ return view.extend({
 		}
 
 		function renderTasks(tasks) {
+			lastTasks = tasks || [];
 			if (!taskListEl) return;
-			if (!tasks.length) {
-				if (taskListEl.children.length) taskListEl.innerHTML = '';
+			if (!lastTasks.length) {
+				if (taskListEl.children.length) taskListEl.textContent = '';
 				taskNodes = {};
 				currentJobKey = null;
 				if (emptyEl) emptyEl.style.display = 'block';
 				return;
 			}
 			if (emptyEl) emptyEl.style.display = 'none';
-			var jobKey = tasks[0].id + '@' + tasks[0].start;
+			var jobKey = lastTasks[0].id + '@' + lastTasks[0].start;
 			if (currentJobKey && currentJobKey !== jobKey) {
-				taskListEl.innerHTML = '';
+				taskListEl.textContent = '';
 				taskNodes = {};
+				dockDismissed = false;
 			}
 			currentJobKey = jobKey;
-			tasks.forEach(updateTaskNode);
+			lastTasks.forEach(updateTaskNode);
 		}
 
 		function applyResult(st, tasks) {
 			if (!resultEl) return;
 			var state = st.state || 'idle';
-			if (!tasks.length) {
+			if (!tasks || !tasks.length) {
 				if (state === 'done' || state === 'failed') {
 					resultEl.className = 'fwi-result ' + (state === 'failed' ? 'is-failed' : 'is-done');
 					resultEl.textContent = state === 'failed' ? ('处理失败 ✕ ' + (st.step || '请查看日志')) : ('处理完成 ✅ ' + (st.step || '请按提示操作'));
@@ -293,11 +502,40 @@ return view.extend({
 			resultEl.style.display = 'block';
 		}
 
+		function updateDock(st, tasks) {
+			if (!dock) return;
+			st = st || lastStatus;
+			tasks = tasks || lastTasks;
+			var state = st.state || 'idle';
+			var busy = (st.running === '1') || state === 'starting' || state === 'running';
+			if (busy) dockDismissed = false;
+			var show = (busy || state === 'done' || state === 'failed') && !dockDismissed && activeTab !== 'maint';
+			dock.classList.toggle('is-visible', show);
+			if (!show) return;
+
+			var pct = busy ? aggregatePct(tasks) : (state === 'failed' ? aggregatePct(tasks) : 100);
+			dock.classList.toggle('is-done', state === 'done' && !busy);
+			dock.classList.toggle('is-failed', state === 'failed' && !busy);
+			dockIcon.textContent = busy ? '↻' : (state === 'failed' ? '✕' : '✓');
+			dockTitle.textContent = busy ? '正在执行安装任务' : (state === 'failed' ? '任务失败' : '任务完成');
+			dockPct.textContent = busy ? (pct >= 0 ? pct + '%' : '进行中') : (state === 'failed' ? '请查看日志' : '100%');
+			dockStep.textContent = st.step || (busy ? '请勿断电或关闭页面' : '请按提示操作');
+			if (pct >= 0 && !(busy && pct < 0)) {
+				dockBar.classList.remove('is-indet');
+				dockFill.style.width = Math.max(0, Math.min(100, pct)) + '%';
+			} else {
+				dockBar.classList.add('is-indet');
+				dockFill.style.width = '100%';
+			}
+		}
+
+		/* ------------------------------------------------------------ refresh */
 		function refresh() {
 			return Promise.all([ loadStatus(), loadTasks(), loadLog() ]).then(function(res) {
 				applyStatus(res[0]);
 				renderTasks(res[1]);
 				applyResult(res[0], res[1]);
+				updateDock(res[0], res[1]);
 				lastLog = res[2] || '';
 				if (logEl && lastLog !== logEl.textContent) {
 					logEl.textContent = lastLog || '(暂无日志)';
@@ -310,10 +548,10 @@ return view.extend({
 			if (btnRefreshTags) btnRefreshTags.disabled = true;
 			if (stepEl) stepEl.textContent = '正在重新拉取 Release 标签…';
 			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function(r) {
-				if (r.code !== 0) window.alert('清空 Release 缓存失败：' + (r.stderr || r.stdout || ('exit ' + r.code)));
+				if (r.code !== 0) alertDialog('清空缓存失败', r.stderr || r.stdout || ('exit ' + r.code));
 				return refresh();
 			}).catch(function(e) {
-				window.alert('调用失败：' + e);
+				alertDialog('调用失败', String(e));
 				refresh();
 			});
 		}
@@ -334,22 +572,31 @@ return view.extend({
 				return { ok: ok, out: out };
 			}).catch(function(e) {
 				showPreflight('预检调用失败：' + e);
-				return { ok: false, out: '' };
+				return { ok: false, out: String(e) };
 			});
 		}
 		function preflightOnly(sys, tag) {
-			doPreflight(sys, tag);
+			doPreflight(sys, tag).then(function(pf) {
+				alertDialog(pf.ok ? '安装前预检通过' : '安装前预检未通过', pf.out || (pf.ok ? '预检通过' : '预检失败'));
+			});
 		}
 
-		function runCmd(args, confirmText) {
-			if (!window.confirm(confirmText)) return;
-			fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
-				if (r.code !== 0) window.alert('启动失败：' + (r.stderr || r.stdout || ('exit ' + r.code)));
-				refresh();
-			}).catch(function(e) { window.alert('调用失败：' + e); });
+		function runCmd(args, confirmOpts) {
+			confirmDialog(confirmOpts).then(function(ok) {
+				if (!ok) return;
+				fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
+					if (r.code !== 0) alertDialog('启动失败', r.stderr || r.stdout || ('exit ' + r.code));
+					refresh();
+				}).catch(function(e) { alertDialog('调用失败', String(e)); });
+			});
 		}
 		function startGpt() {
-			runCmd([ 'gpt', 'inextos' ], '确认按当前 eMMC 实际容量写入 GPT？\n\np1～p26 保持不变；p27=1GiB 过渡固件（rootfs_1），p28=3GiB 下载区，p29 自动填满剩余空间（64/128/256G 自适应）；p18 保留给 IMWrt/普通固件 rootfs。\n\n注意：U-Boot 与 GPT 必须成对使用（二者是一套的），请确认已刷入配套新版双启动 U-Boot。只写 GPT，不会自动重启；p27～p29 原有数据会失效。重启后仍进入本过渡固件，再点击第二步刷入系统固件。');
+			runCmd([ 'gpt', 'inextos' ], {
+				title: '写入兼容 GPT？',
+				confirmLabel: '写入 GPT',
+				danger: true,
+				message: '按当前 eMMC 实际容量重写 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载 / kmod 区\n• p29 = 自动填满剩余空间（64/128/256G 自适应）\n• p18 保留给普通固件 / IMWrt rootfs\n\nU-Boot 与 GPT 必须成对使用，请确认已刷入配套新版双启动 U-Boot。只写 GPT，不会自动重启；p27～p29 原有数据会失效。写入后请手动重启回到本过渡固件，再安装系统。'
+			});
 		}
 		function fwName(sys) {
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
@@ -362,81 +609,128 @@ return view.extend({
 			var ver = tag || '';
 			doPreflight(sys, ver).then(function(pf) {
 				if (!pf.ok) {
-					window.alert('安装前预检未通过，已取消安装。\n\n请查看页面中的「预检结果」并修正后重试。');
+					alertDialog('预检未通过，已取消安装', pf.out || '请检查网络、GPT 布局与槽位容量后重试。');
 					refresh();
 					return;
 				}
-				var msg;
+				var msg, title;
 				if (sys.indexOf('imwrt-') === 0) {
-					msg = '预检通过。确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29（旧配置会尝试备份到 p28/fwinstaller-backup）；下载 sysupgrade 与同批 kmod；把 kmod 解压到 /mnt/mmcblk0p28/（覆盖旧 packages/）；再把 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，完成后自动重启。p27 过渡固件保留，刷写期间请勿断电。';
+					title = '刷入 ' + name + '？';
+					msg = '版本：' + (ver || '最新 Release') + '\n\n将先尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
 				} else {
-					msg = '预检通过。确认刷入 ' + name + ' ' + (ver || '最新版') + '？\n\n将先格式化 p28 和 p29（旧 /etc 会尝试备份到 p28/fwinstaller-backup）；下载 Release 并覆盖 p16 内核和 p29 系统；不会修改 p18/p27 过渡系统，不会自动重启。刷写期间请勿断电，完成后手动重启。';
+					title = '刷入 ' + name + '？';
+					msg = '版本：' + (ver || '最新 Release') + '\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
 				}
-				runCmd([ 'start', sys, ver ], msg);
+				runCmd([ 'start', sys, ver ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
 			});
 		}
 		function startLocal(sys, dir, tag) {
 			dir = (dir || '').trim();
-			if (!dir) { window.alert('请填写本地固件目录路径'); return; }
-			var msg = '确认从本地目录安装 ' + fwName(sys) + '？\n\n目录：' + dir + '\n标签（仅记录/校验）：' + (tag || 'latest') + '\n\n本地模式不会格式化 p28，只格式化目标 p29；请确认目录中文件齐全且名称与 Release 一致（iNextOS 需要 inextos-kernel.itb、inextos-rootfs-ax1800pro.ext4.xz、install-to-emmc.sh、sha256sums.txt；IMWrt 需要 immortalwrt-...-sysupgrade.bin 与 kmod-<tag>.zip）。';
-			runCmd([ 'start-local', sys, dir, tag || '' ], msg);
+			if (!dir) { alertDialog('缺少本地目录', '请填写本地固件目录路径（需要先把文件放到 p28 并挂载到 /mnt/mmcblk0p28）。'); return; }
+			runCmd([ 'start-local', sys, dir, tag || '' ], {
+				title: '从本地目录安装 ' + fwName(sys) + '？',
+				confirmLabel: '开始本地安装',
+				danger: true,
+				message: '目录：' + dir + '\n标签（记录/校验）：' + (tag || 'latest') + '\n\n本地模式不会格式化 p28，只处理目标系统分区。请确认目录中文件完整且与 Release 命名一致（iNextOS 需要 kernel、rootfs、install-to-emmc.sh、sha256sums.txt；IMWrt 需要 sysupgrade.bin 与 kmod-<tag>.zip）。刷写期间请勿断电。'
+			});
 		}
 		function startOpenwrt() {
 			var file = (openwrtPath && openwrtPath.value || '').trim();
-			if (!file) { window.alert('请填写 sysupgrade 文件在设备上的路径'); return; }
-			runCmd([ 'start-openwrt', file ], '确认把普通 OpenWrt/ImmortalWrt sysupgrade 写入槽 A（p16 内核 + p18 rootfs）并自动重启？\n\n文件：' + file + '\n不会改动 p17/p27 过渡固件，也不会格式化 p28/p29。请确认文件是标准 OpenWrt sysupgrade（含 kernel/root），刷写期间请勿断电。');
+			if (!file) { alertDialog('缺少固件路径', '请填写固件文件在设备上的路径，例如 /mnt/mmcblk0p28/upload/sysupgrade.bin 或 factory.bin。'); return; }
+			runCmd([ 'start-openwrt', file ], {
+				title: '把固件写入槽 A 并重启？',
+				confirmLabel: '刷入槽 A',
+				danger: true,
+				message: '文件：' + file + '\n\n支持标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs）。固件会直接拆分/解包写入 p16 内核 + p18 rootfs，不改动 p17/p27 过渡固件与 p28 数据；p29 若尚未格式化会先创建 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载到 /mnt/mmcblk0p29。\n\n完成后自动切槽 A 并重启。刷写期间请勿断电。'
+			});
 		}
 		function startKernelOnly() {
 			var tag = (tagInxMainline && tagInxMainline.value || '').trim();
-			runCmd([ 'start-kernel-only', tag ], '确认仅更新 iNextOS 内核与模块？\n\n只更新 p16 内核和 p29 的 lib/modules/，不格式化 p28/p29，不改 /etc 与其他文件；完成后切回槽 A 并需要手动重启。请确认当前根文件系统版本与目标 Release 匹配。');
+			runCmd([ 'start-kernel-only', tag ], {
+				title: '仅更新 iNextOS 内核与模块？',
+				confirmLabel: '更新内核',
+				message: '只更新 p16 内核和 p29 中的 lib/modules/，不格式化 p28/p29，不改 /etc 与其他文件。完成后切回槽 A，需要手动重启。\n\n请确认当前 iNextOS 根文件系统版本与目标 Release 匹配，避免内核与模块版本不一致。标签：' + (tag || 'latest')
+			});
 		}
 		function startKmodOnly(sys) {
 			var tagInput = (sys === 'imwrt-yes') ? tagImwrtYes : tagImwrtNo;
 			var tag = (tagInput && tagInput.value || '').trim();
-			runCmd([ 'start-kmod-only', sys, tag ], '确认仅更新 ' + fwName(sys) + ' 的 p28 kmod 离线源？\n\n只清空并重解压 p28/packages/，不改 p16/p18/p27/p29，也不会重启；请先刷入对应版本 sysupgrade 或确认内核/模块版本一致。');
-		}
-		function runAction(args, confirmText, rebooting, okMsg) {
-			if (!window.confirm(confirmText)) return;
-			fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
-				if (r.code !== 0) {
-					window.alert('操作失败：' + (r.stderr || r.stdout || ('exit ' + r.code)));
-					refresh();
-					return;
-				}
-				window.alert((r.stdout || okMsg || '操作完成').trim());
-				if (!rebooting) refresh();
-			}).catch(function(e) {
-				if (rebooting) window.alert(okMsg || '设备正在重启，请稍后刷新页面。');
-				else window.alert('调用失败：' + e);
+			runCmd([ 'start-kmod-only', sys, tag ], {
+				title: '仅更新 ' + fwName(sys) + ' 的 p28 kmod 离线源？',
+				confirmLabel: '更新 kmod',
+				message: '只清空并重新解压 p28/packages/，不改 p16/p18/p27/p29，也不会重启。请确认当前 IMWrt 的版本与离线源内核/模块一致。标签：' + (tag || 'latest')
 			});
 		}
+		function runAction(args, confirmOpts, rebooting, okMsg) {
+			confirmDialog(confirmOpts).then(function(ok) {
+				if (!ok) return;
+				fs.exec('/usr/sbin/fwinstaller', args).then(function(r) {
+					if (r.code !== 0) {
+						alertDialog('操作失败', r.stderr || r.stdout || ('exit ' + r.code));
+						refresh();
+						return;
+					}
+					alertDialog(rebooting ? '命令已提交' : '操作完成', (r.stdout || okMsg || '操作完成').trim());
+					if (!rebooting) refresh();
+				}).catch(function(e) {
+					if (rebooting) alertDialog('设备正在重启', okMsg || '设备正在重启，请稍后刷新页面。');
+					else alertDialog('调用失败', String(e));
+				});
+			});
+		}
+		function slotFullLabel(slot) {
+			return slot === 0
+				? '槽 A（p16 内核 + p18 rootfs / iNextOS 使用 p29）'
+				: '槽 B（p17 内核 + p27 rootfs_1 过渡固件）';
+		}
 		function rebootNow() {
-			runAction([ 'reboot' ], '确认立即重启设备？\n\n不会改变当前启动槽，设备将按当前 BOOTCONFIG 槽位重新启动。请确保没有安装任务在运行。', true, '设备将在 1 秒后重启。');
+			runAction([ 'reboot' ], {
+				title: '立即重启设备？',
+				confirmLabel: '重启',
+				danger: true,
+				message: '不会改变当前启动槽，设备将按当前 BOOTCONFIG 槽位重新启动。请确保没有安装任务在运行。'
+			}, true, '设备将在 1 秒后重启。');
 		}
 		function bootSlot(slot) {
-			var label = slot === 0 ? '槽 A（p16 内核 + p18 rootfs；iNextOS 用 p29）' : '槽 B（p17 内核 + p27 rootfs_1 过渡固件）';
-			runAction([ 'boot', String(slot) ], '确认切换到' + label + '并立即重启？\n\n会先校验目标槽内核/rootfs 有效性，再写入主/备 BOOTCONFIG 并重启进入该槽。', true, '已写入启动槽，设备将在 1 秒后重启进入' + label + '。');
+			runAction([ 'boot', String(slot) ], {
+				title: '切换到' + (slot === 0 ? '槽 A' : '槽 B') + '并重启？',
+				confirmLabel: '切换并重启',
+				danger: true,
+				message: '目标：' + slotFullLabel(slot) + '\n\n会先校验目标槽内核与 rootfs 有效性，通过后写入主/备 BOOTCONFIG 并立即重启进入该槽。'
+			}, true, '已写入启动槽，设备将在 1 秒后重启进入' + slotFullLabel(slot) + '。');
 		}
 		function pinSlot(slot) {
-			var label = slot === 0 ? '槽 A（p16 内核 + p18 rootfs；iNextOS 用 p29）' : '槽 B（p17 内核 + p27 rootfs_1 过渡固件）';
-			runAction([ 'set-slot', String(slot) ], '确认将默认启动槽固定为' + label + '？\n\n会先校验目标槽有效性，只写入主/备 BOOTCONFIG，不立即重启；下次重启进入该槽。', false);
+			runAction([ 'set-slot', String(slot) ], {
+				title: '把默认启动槽固定为' + (slot === 0 ? '槽 A' : '槽 B') + '？',
+				confirmLabel: '设为默认',
+				message: '目标：' + slotFullLabel(slot) + '\n\n会先校验目标槽有效性，只写入主/备 BOOTCONFIG，不立即重启；下次重启进入该槽。'
+			}, false);
 		}
 		function restoreConfig(mode) {
 			var label = mode === 'inextos' ? 'iNextOS /etc 配置' : 'IMWrt /etc/config 配置';
-			runAction([ 'restore-config', mode ], '确认恢复 p28 中最新一份 ' + label + ' 备份？\n\n该操作会直接把备份解压/覆盖到目标系统的配置目录，请确认当前确实需要回退配置。', false);
+			runAction([ 'restore-config', mode ], {
+				title: '恢复 ' + label + '？',
+				confirmLabel: '恢复配置',
+				danger: true,
+				message: '将使用 p28/fwinstaller-backup/ 中最新一份对应备份，直接解压/覆盖到目标系统的配置目录。\n\n请确认当前确实需要回退配置；此操作不会重启。'
+			}, false);
 		}
 		function saveMirror() {
 			var val = (mirrorInput && mirrorInput.value || '').trim();
 			fs.exec('/usr/sbin/fwinstaller', [ 'set-mirror', val ]).then(function(r) {
-				window.alert((r.stdout || r.stderr || (r.code === 0 ? '已保存' : ('exit ' + r.code))).trim());
+				alertDialog(r.code === 0 ? '已保存' : '保存失败', (r.stdout || r.stderr || (r.code === 0 ? '镜像前缀已更新' : ('exit ' + r.code))).trim());
 				if (mirrorInput) mirrorInput.dataset.edited = '0';
 				refresh();
-			}).catch(function(e) { window.alert('调用失败：' + e); });
+			}).catch(function(e) { alertDialog('调用失败', String(e)); });
 		}
 		function reloadHistoryAndBackups() {
+			if (btnReloadHist) btnReloadHist.disabled = true;
 			Promise.all([ loadHistory(), loadBackups() ]).then(function(res) {
 				if (historyEl) historyEl.textContent = res[0] || '(暂无安装历史)';
 				if (backupsEl) backupsEl.textContent = res[1] || '(暂无配置备份)';
+				if (btnReloadHist) btnReloadHist.disabled = false;
+			}).catch(function() {
+				if (btnReloadHist) btnReloadHist.disabled = false;
 			});
 		}
 		function downloadLog() {
@@ -450,187 +744,473 @@ return view.extend({
 				document.body.removeChild(a);
 				setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
 			} catch (e) {
-				window.alert('导出日志失败：' + e);
+				alertDialog('导出日志失败', String(e));
 			}
 		}
 
-		function slotCard() {
-			return E('div', { 'class': 'fwi-card' }, [
-				E('div', { 'class': 'fwi-h' }, '启动槽与重启'),
-				E('div', { 'class': 'fwi-desc' }, '槽 A = p16 内核 + p18 rootfs（普通固件 / IMWrt；iNextOS 内核固定挂 p29），槽 B = p17 内核 + p27 rootfs_1（过渡固件）。切槽前会自动校验目标槽内核魔数与 rootfs 文件系统；“槽 A/B 启动”会切槽并立即重启；“固定槽 A/B 启动”只写入主备 BOOTCONFIG，不重启。目标槽校验不通过的按钮会禁用。'),
-				E('div', { 'style': 'display:flex;gap:8px;flex-wrap:wrap;' }, [
-					btnReboot = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': rebootNow }, '执行重启'),
-					btnBootA = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': function() { bootSlot(0); } }, '槽 A 启动'),
-					btnBootB = E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'click': function() { bootSlot(1); } }, '槽 B 启动'),
-					btnPinA = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': function() { pinSlot(0); } }, '固定槽 A 启动'),
-					btnPinB = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': function() { pinSlot(1); } }, '固定槽 B 启动')
-				])
+		/* ------------------------------------------------------------ UI builders */
+		function metric(label, value, sub, mono, warn) {
+			var v = nodeText('div', 'rcf-metric-v' + (mono ? ' mono' : '') + (warn ? ' rcf-warn' : ''), value || '—');
+			var s = nodeText('div', 'rcf-metric-s', sub || '');
+			var box = E('div', { 'class': 'rcf-metric' }, [
+				nodeText('div', 'rcf-metric-k', label),
+				v,
+				s
 			]);
+			return { box: box, value: v, sub: s };
 		}
-		function mkBtn(label, handler) {
-			return E('button', { 'class': 'cbi-button cbi-button-apply', 'type': 'button', 'style': 'padding:6px 12px;margin:0 8px 6px 0;', 'click': handler }, label);
+
+		function makeTabs() {
+			function tab(name, label) {
+				var b = E('button', { 'type': 'button', 'class': 'rcf-tab' + (name === activeTab ? ' is-active' : ''), 'role': 'tab', 'aria-selected': name === activeTab ? 'true' : 'false', 'click': function() { switchTab(name); } }, [
+					E('span', {}, [ label ])
+				]);
+				b.setAttribute('data-tab', name);
+				tabButtons.push(b);
+				return b;
+			}
+			tabsEl = E('div', { 'class': 'rcf-tabbar', id: 'rcf-deck-tabs', 'role': 'tablist', 'aria-label': '安装器分区' }, [
+				tab('install', '系统安装'),
+				tab('boot', '启动与槽位'),
+				tab('maint', '维护与日志')
+			]);
+			tabsEl.addEventListener('keydown', function(ev) {
+				if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight') return;
+				var idx = tabButtons.indexOf(document.activeElement);
+				if (idx < 0) return;
+				var next = tabButtons[(idx + (ev.key === 'ArrowRight' ? 1 : tabButtons.length - 1)) % tabButtons.length];
+				next.focus();
+				switchTab(next.getAttribute('data-tab'));
+			});
+			return tabsEl;
 		}
-		function versionRow(sys, title, badge, badgeStyle, desc, tagSetter, btnSetter) {
-			var tagInput = E('input', { 'type': 'text', 'class': 'fwi-input', 'placeholder': '留空 = 最新 Release，或填写指定 tag', 'autocomplete': 'off' });
+
+		function versionControls(cfg) {
+			var tagInput = E('input', {
+				'type': 'text',
+				'class': 'rcf-input',
+				'placeholder': '留空 = 最新 Release，或填写指定 tag',
+				'autocomplete': 'off',
+				'aria-label': cfg.title + ' Release 标签'
+			});
 			tagInput.addEventListener('input', function() { tagInput.dataset.edited = '1'; });
-			tagSetter(tagInput);
-			var localInput = E('input', { 'type': 'text', 'class': 'fwi-input', 'placeholder': '/mnt/mmcblk0p28/upload/' + (sys.indexOf('inextos') === 0 ? 'inextos' : sys), 'autocomplete': 'off' });
-			var b = mkBtn('2. 刷入此版本', function() { startFw(sys, (tagInput.value || '').trim()); });
-			btnSetter(b);
-			var preBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'style': 'padding:6px 12px;margin:0 8px 6px 0;', 'click': function() { preflightOnly(sys, (tagInput.value || '').trim()); } }, '预检');
-			var localBtn = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'style': 'padding:6px 12px;margin:0 8px 6px 0;', 'click': function() { startLocal(sys, localInput.value, (tagInput.value || '').trim()); } }, '本地目录安装');
-			return E('div', { 'style': 'border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin-top:10px;background:#fff;' }, [
-				E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;' }, [
-					E('span', { 'style': 'font-size:15px;font-weight:600;color:#0f172a;' }, title),
-					E('span', { 'style': 'font-size:12px;padding:1px 8px;border-radius:999px;' + badgeStyle }, badge)
-				]),
-				E('div', { 'style': 'font-size:13px;color:#475569;line-height:1.55;' }, desc),
-				E('div', { 'style': 'font-size:12px;color:#64748b;margin:8px 0 4px;' }, 'Release 标签（留空 = latest；可填指定 Release tag，安装前会自动预检）'),
-				tagInput,
-				E('div', { 'style': 'margin-top:8px;' }, [ preBtn, b ]),
-				E('div', { 'style': 'font-size:12px;color:#64748b;margin:6px 0 4px;' }, '本地固件目录（可选；需先确保 p28 已挂载为 /mnt/mmcblk0p28 并放入全部 Release 文件；本地模式不会格式化 p28）'),
-				localInput,
-				E('div', { 'style': 'margin-top:8px;' }, [ localBtn ])
-			]);
-		}
-		function systemCard(sys, title, desc, gptBtnSetter, rows) {
-			var b1 = mkBtn('1. 刷入 GPT（iNextOS / IMWrt 共用）', function() { startGpt(sys); });
-			gptBtnSetter(b1);
-			return E('div', { 'class': 'fwi-card' }, [
-				E('div', { 'class': 'fwi-h' }, title),
-				E('div', { 'class': 'fwi-desc' }, desc),
-				E('div', {}, [ b1 ])
-			].concat(rows));
-		}
-		function imwrtCard(rows) {
-			return E('div', { 'class': 'fwi-card' }, [
-				E('div', { 'class': 'fwi-h' }, 'IMWrt 系列'),
-				E('div', { 'class': 'fwi-desc' }, '共用上方 GPT：p28 3GiB 离线 kmod 源，p29 剩余空间数据盘（系统启动后自动挂载）。p27 过渡固件保留，p18 为普通固件 rootfs 目标。每次安装先尝试备份旧 /etc/config 到 p28/fwinstaller-backup，再格式化 p28/p29；下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/ 并覆盖旧 packages/；再解出 kernel/root 直接写入 p16+p18，完成后自动重启。'),
-				E('div', { 'style': 'font-size:12px;color:#9a3412;background:#fff7ed;border:1px solid #fdba74;border-radius:6px;padding:8px 10px;margin-bottom:4px;line-height:1.5;' }, '如尚未写入兼容 GPT，请先点上方「1. 刷入 GPT」并重启。')
-			].concat(rows));
-		}
+			cfg.tagSetter(tagInput);
 
-		return Promise.all([ loadStatus(), loadTasks(), loadLog() ]).then(function(res) {
-			statusEl = E('span', { 'style': 'font-weight:700;' }, '…');
-			stepEl = E('span', { 'style': 'margin-left:12px;color:#334155;' }, '');
-			layoutEl = E('span', { 'style': 'color:#334155;' }, '…');
-			kernelEl = E('span', { 'style': 'font-family:monospace;color:#334155;' }, '');
-			slotInfoEl = E('span', { 'style': 'color:#334155;' }, '启动槽校验：…');
-			emmcEl = E('span', { 'style': 'font-family:monospace;color:#334155;font-size:12px;' }, 'eMMC 健康：…');
-			emptyEl = E('div', { 'class': 'fwi-empty' }, '点击上方按钮开始；执行后这里会逐条显示格式化、下载、校验、解压与刷写进度。');
-			resultEl = E('div', { 'class': 'fwi-result' }, '');
-			taskListEl = E('div', { 'class': 'fwi-list' });
-			logEl = E('pre', { 'class': 'fwi-pre', 'style': 'max-height:320px;' }, res[2] || '(暂无日志)');
-			logDetails = E('details', { 'style': 'margin-top:14px;' }, [
-				E('summary', { 'style': 'cursor:pointer;font-size:13px;color:#475569;' }, '原始日志（排错用）'),
-				logEl
-			]);
-			preflightEl = E('pre', { 'class': 'fwi-pre', 'style': 'display:none;' }, '');
-			historyEl = E('pre', { 'class': 'fwi-pre', 'style': 'max-height:180px;' }, '(加载中…)');
-			backupsEl = E('pre', { 'class': 'fwi-pre', 'style': 'max-height:140px;' }, '(加载中…)');
+			var preBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': function() { preflightOnly(cfg.sys, (tagInput.value || '').trim()); } }, [ '预检' ]);
+			preflightButtons.push(preBtn);
+			var installBtn = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': function() { startFw(cfg.sys, (tagInput.value || '').trim()); } }, [ cfg.installLabel || '刷入此版本' ]);
+			cfg.btnSetter(installBtn);
 
-			var inxPartialRow = E('div', { 'style': 'margin-top:10px;padding:10px 12px;border:1px dashed #cbd5e1;border-radius:8px;background:#fff;' }, [
-				E('div', { 'style': 'font-size:12px;color:#475569;margin-bottom:6px;line-height:1.5;' }, '局部升级（iNextOS）：只更新 p16 内核和 p29 的 lib/modules，不格式化、不动 /etc 与其他文件；完成后切回槽 A，手动重启。'),
-				mkBtn('仅更新内核 + 模块（保留 p29）', startKernelOnly)
-			]);
-			var imwrtPartialRow = E('div', { 'style': 'margin-top:10px;padding:10px 12px;border:1px dashed #cbd5e1;border-radius:8px;background:#fff;' }, [
-				E('div', { 'style': 'font-size:12px;color:#475569;margin-bottom:6px;line-height:1.5;' }, '局部升级（IMWrt）：只重刷 p28 的 kmod 离线源，不改系统分区、不重启；使用对应变体输入框里的 Release 标签。'),
-				E('div', {}, [
-					mkBtn('仅更新 WiFi-YES kmod', function() { startKmodOnly('imwrt-yes'); }),
-					mkBtn('仅更新 WiFi-NO kmod', function() { startKmodOnly('imwrt-no'); })
+			var localInput = E('input', {
+				'type': 'text',
+				'class': 'rcf-input',
+				'placeholder': cfg.localPlaceholder || '/mnt/mmcblk0p28/upload/',
+				'autocomplete': 'off',
+				'aria-label': cfg.title + ' 本地固件目录'
+			});
+			var localBtn = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { startLocal(cfg.sys, localInput.value, (tagInput.value || '').trim()); } }, [ '本地目录安装' ]);
+			localButtons.push(localBtn);
+
+			var localDetails = E('details', { 'class': 'rcf-details' }, [
+				E('summary', {}, [ '本地目录离线安装' ]),
+				E('div', { 'class': 'rcf-details-body' }, [
+					nodeText('span', 'rcf-hint', cfg.localDesc || '需要先把完整 Release 文件放到 p28 并挂载到 /mnt/mmcblk0p28；本地模式不格式化 p28。'),
+					localInput,
+					E('div', { 'class': 'rcf-actions-row' }, [ localBtn ])
 				])
 			]);
 
-			openwrtPath = E('input', { 'type': 'text', 'class': 'fwi-input', 'placeholder': '/mnt/mmcblk0p28/upload/sysupgrade.bin', 'autocomplete': 'off' });
-			btnOpenwrt = mkBtn('刷入普通 OpenWrt 到槽 A', startOpenwrt);
-			btnRestoreInx = mkBtn('恢复 iNextOS 配置', function() { restoreConfig('inextos'); });
-			btnRestoreImwrt = mkBtn('恢复 IMWrt 配置', function() { restoreConfig('imwrt'); });
+			return [
+				nodeText('label', 'rcf-field-label', 'Release 标签（留空 = latest，安装前会自动预检）'),
+				tagInput,
+				E('div', { 'class': 'rcf-actions-row' }, [ preBtn, installBtn ]),
+				localDetails
+			];
+		}
 
-			var root = E('div', { 'class': 'cbi-map' }, [
-				E('style', {}, TASK_CSS),
-				E('h2', {}, 'AX1800 Pro 过渡固件安装器'),
-				E('div', { 'style': 'padding:12px 14px;border-radius:8px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '本固件位于 p17 内核 + p27 rootfs_1（槽 B 过渡固件）。支持 iNextOS 主线测试版与 IMWrt WiFi-YES/WiFi-NO，共用同一 GPT（p18=普通固件/IMWrt rootfs，p27=过渡固件 1GiB，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data，64/128/256G 自适应）。【注意】U-Boot 与 GPT 必须成对（二者是一套的）：本页写入的新 GPT 必须搭配配套新版双启动 U-Boot，不能配旧 U-Boot 或旧布局 GPT。流程：先点「1. 刷入 GPT」→ 手动重启仍进入本固件 → 回到此页选择系统版本，可先点「预检」→ 点「2. 刷入此版本」。每次安装都会先尝试备份旧配置；iNextOS 写入 p16+p29（保留 p17/p18/p27），IMWrt 将 kmod 解压到 p28 后直接写 p16+p18，保留 p27 过渡固件。'),
-				E('div', { 'style': 'padding:10px 14px;border-radius:8px;background:#eff6ff;border:1px solid #93c5fd;color:#1e40af;font-size:13px;margin-bottom:12px;line-height:1.55;' }, '固件较大，请保证网络连接到 GitHub，下载期间不要断开网络或断电。支持下载重试、镜像前缀、断点续传与进度/ETA；可在下方设置镜像前缀或使用本地目录安装。'),
-				E('div', { 'style': 'padding:12px 14px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;' }, [
-					E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' }, [
-						E('div', { 'style': 'font-size:14px;' }, [ '状态：', statusEl, stepEl ]),
-						btnRefreshTags = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': refreshTags }, '重新拉取 Release')
-					]),
-					E('div', { 'style': 'font-size:13px;margin-top:6px;' }, [ '当前 GPT：', layoutEl ]),
-					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ '内核：', kernelEl ]),
-					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ slotInfoEl ]),
-					E('div', { 'style': 'font-size:13px;margin-top:4px;' }, [ emmcEl ]),
-					E('div', { 'style': 'margin-top:8px;' }, [
-						E('div', { 'style': 'font-size:12px;color:#64748b;margin-bottom:4px;' }, '下载镜像前缀（例如 https://ghproxy.net/；会作为完整 GitHub URL 的前置代理。清空并保存 = 直连 GitHub）'),
-						E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' }, [
-							(mirrorInput = E('input', { 'type': 'text', 'class': 'fwi-input', 'style': 'flex:1;min-width:240px;', 'placeholder': 'https://example-mirror/', 'autocomplete': 'off', 'input': function() { mirrorInput.dataset.edited = '1'; } })),
-							btnSaveMirror = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': saveMirror }, '保存镜像前缀')
-						])
+		function osCard(cfg) {
+			return E('article', { 'class': 'rcf-os-card', 'data-accent': cfg.accent || 'teal' }, [
+				E('div', { 'class': 'rcf-os-head' }, [
+					nodeText('div', 'rcf-os-mark', cfg.mark || 'OS'),
+					E('div', { 'class': 'rcf-os-titles' }, [
+						E('h3', {}, [ cfg.title, cfg.badge ? nodeText('span', 'rcf-badge ' + (cfg.badgeClass || 'teal'), cfg.badge) : null ]),
+						nodeText('p', '', cfg.subtitle || '')
 					])
 				]),
-				E('div', { 'class': 'fwi-card', 'style': 'background:#fff;' }, [
-					E('div', { 'class': 'fwi-h' }, '安装前预检结果'),
-					E('div', { 'class': 'fwi-desc' }, '“预检”会检查当前启动环境、GPT、目标槽容量、Release 文件可达性、iNextOS p29 布局脚本与 eMMC 健康；正式刷入前也会自动预检，未通过会阻止安装。'),
-					preflightEl
+				nodeText('p', 'rcf-os-desc', cfg.desc || ''),
+				E('div', { 'class': 'rcf-os-body' }, (cfg.controls || []).concat(cfg.extra || []))
+			]);
+		}
+
+		function imwrtCard() {
+			var yes = E('div', { 'class': 'rcf-variant' }, [
+				E('div', { 'class': 'rcf-variant-head' }, [
+					nodeText('h4', '', 'IMWrt WiFi-YES'),
+					nodeText('span', 'rcf-badge blue', 'WiFi-YES')
 				]),
-				slotCard(),
-				systemCard('inextos', 'iNextOS 主线测试版', 'GPT 布局：p28 3GiB 下载暂存区 + p29 剩余空间 ext4 rootfs（64/128/256G 自适应）；p27 过渡固件保留。每次刷写先格式化 p28/p29，并尝试备份旧 /etc 到 p28/fwinstaller-backup；只维护主线测试版。',
-					function(el) { btnGpt = el; },
-					[
-						versionRow('inextos-mainline', 'iNextOS 主线测试版', '主线测试', 'background:#ede9fe;color:#5b21b6;',
-							'基于 kernel.org 主线 Linux 6.18 与 iNextOS Debian 13 rootfs，独立于 OpenWrt 内核构建；板级补丁、ath11k 2.5 固件、L2TP 与 rootfs 修复已固化，属实验性测试版，遇到驱动/网络/WiFi 异常请保留日志继续迭代。',
-							function(el) { tagInxMainline = el; }, function(el) { btnInxMainlineFw = el; }),
-						inxPartialRow
-					]
-				),
-				imwrtCard([
-					versionRow('imwrt-yes', 'IMWrt WiFi-YES', 'WiFi-YES', 'background:#dbeafe;color:#1e40af;',
-						'ImmortalWrt master 无 NSS 常规无线版；固件与同批 kmod 离线包一起发布，由过渡安装器自动解压到 p28/packages。',
-						function(el) { tagImwrtYes = el; }, function(el) { btnImwrtYesFw = el; }),
-					versionRow('imwrt-no', 'IMWrt WiFi-NO', 'WiFi-NO', 'background:#e0e7ff;color:#3730a3;',
-						'ImmortalWrt master 无 NSS 无无线精简版；保留有线、USB、存储与代理栈，固件与同批 kmod 离线包一起发布。',
-						function(el) { tagImwrtNo = el; }, function(el) { btnImwrtNoFw = el; }),
-					imwrtPartialRow
+				nodeText('p', '', 'ImmortalWrt master 无 NSS 常规无线版；固件与同批 kmod 离线包一起发布，由过渡安装器自动解压到 p28/packages。'),
+				E('div', { 'class': 'rcf-stack' }, versionControls({
+					sys: 'imwrt-yes',
+					title: 'IMWrt WiFi-YES',
+					localPlaceholder: '/mnt/mmcblk0p28/upload/imwrt-yes',
+					localDesc: '本地目录需包含 immortalwrt-...-sysupgrade.bin 与同批 kmod-<tag>.zip；本地模式不格式化 p28。',
+					tagSetter: function(el) { tagImwrtYes = el; },
+					btnSetter: function(el) { btnImwrtYesFw = el; }
+				}))
+			]);
+			var no = E('div', { 'class': 'rcf-variant' }, [
+				E('div', { 'class': 'rcf-variant-head' }, [
+					nodeText('h4', '', 'IMWrt WiFi-NO'),
+					nodeText('span', 'rcf-badge purple', 'WiFi-NO')
 				]),
-				E('div', { 'class': 'fwi-card' }, [
-					E('div', { 'class': 'fwi-h' }, '普通 OpenWrt / ImmortalWrt 固件（写入槽 A）'),
-					E('div', { 'class': 'fwi-desc' }, '从设备本地 sysupgrade 文件（标准 tar 含 kernel/root）直接解包写入 p16 内核 + p18 rootfs，不依赖 sysupgrade 的分区选择；保留 p17/p27 过渡固件与 p28/p29 数据。完成后自动切槽 A 并重启。可先用其他方式把文件放到 p28（例如 /mnt/mmcblk0p28/upload/sysupgrade.bin）。'),
-					openwrtPath,
-					E('div', { 'style': 'margin-top:8px;' }, [ btnOpenwrt ])
-				]),
-				E('div', { 'class': 'fwi-card', 'style': 'background:#fff;' }, [
-					E('div', { 'style': 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;' }, [
-						E('div', { 'class': 'fwi-h' }, '配置备份与安装历史'),
-						btnReloadHist = E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': reloadHistoryAndBackups }, '刷新历史/备份')
-					]),
-					E('div', { 'class': 'fwi-desc' }, '每次安装前会尝试只读备份旧系统配置到 p28/fwinstaller-backup/：iNextOS 备份 /etc（tar.gz），IMWrt 备份 /etc/config（tar.gz）；安装历史追加到 p28/fwinstaller-history.log。恢复按钮使用最新一份对应备份，覆盖目标系统配置前请确认。'),
-					E('div', { 'style': 'font-size:12px;color:#64748b;margin:8px 0 2px;' }, '最近安装历史'),
-					historyEl,
-					E('div', { 'style': 'font-size:12px;color:#64748b;margin:8px 0 2px;' }, 'p28 配置备份文件'),
-					backupsEl,
-					E('div', { 'style': 'margin-top:8px;' }, [ btnRestoreInx, btnRestoreImwrt ])
-				]),
-				E('div', { 'style': 'display:flex;align-items:baseline;justify-content:space-between;margin:18px 0 6px;' }, [
-					E('h3', { 'style': 'margin:0;' }, '执行进度'),
-					E('span', { 'style': 'font-size:12px;color:#64748b;' }, '每秒刷新')
-				]),
-				emptyEl,
-				resultEl,
-				taskListEl,
-				logDetails,
-				E('div', { 'style': 'margin-top:8px;' }, [
-					E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': downloadLog }, '导出当前日志')
+				nodeText('p', '', 'ImmortalWrt master 无 NSS 无无线精简版；保留有线、USB、存储与代理栈，固件与同批 kmod 离线包一起发布。'),
+				E('div', { 'class': 'rcf-stack' }, versionControls({
+					sys: 'imwrt-no',
+					title: 'IMWrt WiFi-NO',
+					localPlaceholder: '/mnt/mmcblk0p28/upload/imwrt-no',
+					localDesc: '本地目录需包含 immortalwrt-...-sysupgrade.bin 与同批 kmod-<tag>.zip；本地模式不格式化 p28。',
+					tagSetter: function(el) { tagImwrtNo = el; },
+					btnSetter: function(el) { btnImwrtNoFw = el; }
+				}))
+			]);
+			var partial = E('details', { 'class': 'rcf-details' }, [
+				E('summary', {}, [ '局部升级：仅更新 p28 kmod 离线源（不重启）' ]),
+				E('div', { 'class': 'rcf-details-body' }, [
+					nodeText('span', 'rcf-hint', '只清空并重解压 p28/packages/，使用上方对应变体输入框里的 Release 标签；不改动系统分区，也不会重启。'),
+					E('div', { 'class': 'rcf-actions-row' }, [
+						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': function() { startKmodOnly('imwrt-yes'); } }, [ '仅更新 WiFi-YES kmod' ]),
+						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': function() { startKmodOnly('imwrt-no'); } }, [ '仅更新 WiFi-NO kmod' ])
+					])
 				])
 			]);
-			applyStatus(res[0]);
-			renderTasks(res[1]);
-			applyResult(res[0], res[1]);
+			var head = E('div', { 'class': 'rcf-card-head' }, [
+				E('div', { 'class': 'rcf-card-title' }, [
+					nodeText('div', 'rcf-os-mark', 'W'),
+					E('div', {}, [
+						E('h3', {}, [ 'IMWrt 系列', nodeText('span', 'rcf-badge blue', '槽 A') ]),
+						nodeText('p', 'rcf-os-titles', '')
+					])
+				])
+			]);
+			var rows = [
+				nodeText('p', 'rcf-card-desc', '共用兼容 GPT：每次安装先尝试备份旧 /etc/config 到 p28/fwinstaller-backup，再格式化 p28/p29；下载 sysupgrade 与同批 kmod，把 kmod 解压到 /mnt/mmcblk0p28/packages/，再将 kernel/root 直接写入 p16 内核与 p18 rootfs，完成后切回槽 A 并自动重启。p27 过渡固件保留，p29 保留为数据盘（目标系统首次启动后自动挂载）。'),
+				E('div', { 'class': 'rcf-variant-grid' }, [ yes, no ]),
+				partial
+			];
+			return E('section', { 'class': 'rcf-card' }, [ head ].concat(rows));
+		}
+
+		function buildHero() {
+			statusEl = E('span', { 'class': 'rcf-state-pill', 'data-state': 'idle' }, [ '空闲' ]);
+			refreshBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refresh }, [ '刷新' ]);
+			btnRefreshTags = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': refreshTags }, [ '重新拉取 Release' ]);
+
+			var mSlot = metric('当前启动槽', '…', '读取中…', false, false);
+			slotMetricValue = mSlot.value; slotMetricSub = mSlot.sub;
+			var mLayout = metric('GPT 布局', '…', '读取中…', false, false);
+			layoutMetricValue = mLayout.value; layoutMetricSub = mLayout.sub; layoutMetricBox = mLayout.box;
+			var mKernel = metric('过渡内核', '…', 'p17 槽引导内核', true, false);
+			kernelMetricValue = mKernel.value;
+			var mEmmc = metric('eMMC 健康', '…', '读取中…', false, false);
+			emmcMetricValue = mEmmc.value; emmcMetricSub = mEmmc.sub; emmcMetricBox = mEmmc.box;
+
+			slotValidityEl = E('div', { 'class': 'rcf-slot-validity' }, []);
+
+			return E('section', { 'class': 'rcf-card rcf-hero' }, [
+				E('div', { 'class': 'rcf-hero-top' }, [
+					E('div', {}, [
+						nodeText('div', 'rcf-eyebrow', 'AX1800 Pro · Slot B Recovery'),
+						E('h2', {}, [ '过渡固件控制台' ]),
+						nodeText('p', 'rcf-hero-sub', '双启动维护环境：安装目标系统、切换启动槽、恢复配置都在这里完成。当前位于槽 B（p17 内核 + p27 rootfs_1），不会覆盖槽 A 目标系统，除非你主动刷入。')
+					]),
+					E('div', { 'class': 'rcf-state-wrap' }, [ statusEl, refreshBtn, btnRefreshTags ])
+				]),
+				E('div', { 'class': 'rcf-metrics' }, [ mSlot.box, mLayout.box, mKernel.box, mEmmc.box ]),
+				slotValidityEl
+			]);
+		}
+
+		function buildSetupBar() {
+			setupTitle = E('b', {}, [ '检查 GPT 布局…' ]);
+			setupSub = E('span', {}, [ '' ]);
+			btnGpt = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startGpt }, [ '刷入兼容 GPT' ]);
+			setupBar = E('section', { 'class': 'rcf-setup-bar', 'aria-live': 'polite' }, [
+				E('div', { 'class': 'rcf-setup-copy' }, [ setupTitle, setupSub ]),
+				btnGpt
+			]);
+			return setupBar;
+		}
+
+		function buildInstallPanel() {
+			var inxControls = versionControls({
+				sys: 'inextos-mainline',
+				title: 'iNextOS 主线测试版',
+				localPlaceholder: '/mnt/mmcblk0p28/upload/inextos',
+				localDesc: '本地目录需要 inextos-kernel.itb、inextos-rootfs-ax1800pro.ext4.xz、install-to-emmc.sh 与 sha256sums.txt；本地模式不会格式化 p28，只格式化目标 p29。',
+				tagSetter: function(el) { tagInxMainline = el; },
+				btnSetter: function(el) { btnInxMainlineFw = el; }
+			});
+			var inxPartial = E('details', { 'class': 'rcf-details' }, [
+				E('summary', {}, [ '局部升级：仅更新内核 + 模块（保留 p29）' ]),
+				E('div', { 'class': 'rcf-details-body' }, [
+					nodeText('span', 'rcf-hint', '只更新 p16 内核与 p29 的 lib/modules/，不格式化、不动 /etc 与其他文件；完成后切回槽 A，需要手动重启。请确认当前根文件系统版本与目标 Release 匹配。'),
+					E('div', { 'class': 'rcf-actions-row' }, [
+						E('button', { 'type': 'button', 'class': 'rcf-btn small', 'click': startKernelOnly }, [ '仅更新内核 + 模块' ])
+					])
+				])
+			]);
+			var inxCard = osCard({
+				accent: 'teal',
+				mark: 'i',
+				title: 'iNextOS 主线测试版',
+				badge: '主线测试',
+				badgeClass: 'purple',
+				subtitle: 'Linux 6.18 · Debian 13 rootfs · p16 + p29',
+				desc: '基于 kernel.org 主线 Linux 6.18 与 iNextOS Debian 13 rootfs，独立于 OpenWrt 内核构建；板级补丁、ath11k 2.5 固件、L2TP 与 rootfs 修复已固化。每次刷写先格式化 p28/p29 并尝试备份旧 /etc 到 p28/fwinstaller-backup；只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件。属于实验性测试版，遇到驱动/网络/WiFi 异常请保留日志继续迭代。',
+				controls: inxControls,
+				extra: [ inxPartial ]
+			});
+
+			openwrtPath = E('input', {
+				'type': 'text',
+				'class': 'rcf-input',
+				'placeholder': '/mnt/mmcblk0p28/upload/sysupgrade.bin 或 factory.bin',
+				'autocomplete': 'off',
+				'aria-label': '本地 OpenWrt 或 ImmortalWrt 固件路径'
+			});
+			btnOpenwrt = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startOpenwrt }, [ '刷入槽 A 并重启' ]);
+			btnOpenwrtLocal = btnOpenwrt;
+			var owCard = osCard({
+				accent: 'amber',
+				mark: 'A',
+				title: '普通 OpenWrt / ImmortalWrt',
+				badge: '写入槽 A',
+				badgeClass: 'amber',
+				subtitle: 'p16 内核 + p18 rootfs · 支持 factory.bin',
+				desc: '支持放在设备本地的标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY / ImmortalWrt 构建）。固件直接拆分/解包写入 p16 内核与 p18 rootfs，不依赖 sysupgrade 分区选择；保留 p17/p27 过渡固件与 p28 数据。p29 若尚无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载到 /mnt/mmcblk0p29。完成后自动切槽 A 并重启。',
+				controls: [
+					E('div', { 'class': 'rcf-actions-row' }, [
+						nodeText('span', 'rcf-chip plain', 'sysupgrade tar'),
+						nodeText('span', 'rcf-chip plain', 'factory.bin'),
+						nodeText('span', 'rcf-chip plain', 'p29 自动准备')
+					]),
+					nodeText('label', 'rcf-field-label', '固件路径（可用 SSH / SCP 先放到 p28/upload/）'),
+					openwrtPath,
+					E('div', { 'class': 'rcf-actions-row' }, [ btnOpenwrt ])
+				]
+			});
+
+			var notice = E('div', { 'class': 'rcf-notice info' }, [
+				E('div', { 'class': 'rcf-notice-body' }, [
+					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；下载支持重试、镜像前缀、断点续传与进度/ETA。也可以展开各系统卡片的「本地目录离线安装」直接从 p28 安装。刷写期间不要断电或关闭页面。')
+				])
+			]);
+
+			return E('div', { 'class': 'rcf-panel', 'data-panel': 'install' }, [
+				notice,
+				inxCard,
+				imwrtCard(),
+				owCard
+			]);
+		}
+
+		function buildSlotCard(letter, title, subtitle) {
+			var currentChip = nodeText('span', 'rcf-chip info', '当前运行');
+			currentChip.setAttribute('data-current-chip', '1');
+			currentChip.hidden = true;
+			var validChip = nodeText('span', 'rcf-chip ok', '校验通过');
+			validChip.setAttribute('data-valid-chip', '1');
+			var isA = letter === 'A';
+			var bootBtn = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': function() { bootSlot(isA ? 0 : 1); } }, [ '切到 ' + letter + ' 并重启' ]);
+			var pinBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost', 'click': function() { pinSlot(isA ? 0 : 1); } }, [ '设为默认启动槽' ]);
+			if (isA) { btnBootA = bootBtn; btnPinA = pinBtn; } else { btnBootB = bootBtn; btnPinB = pinBtn; }
+			var facts = isA ? [
+				[ '引导内核', 'p16 · 64 MiB 槽' ],
+				[ '根文件系统', 'p18（普通固件 / IMWrt）或 p29（iNextOS）' ],
+				[ '数据盘', 'p29 由目标系统首次启动后挂载' ]
+			] : [
+				[ '引导内核', 'p17 · 64 MiB 槽' ],
+				[ '根文件系统', 'p27 rootfs_1 · 1 GiB' ],
+				[ '下载 / 数据', 'p28 3 GiB · p29 ' + (lastStatus.p29_gib || '—') + ' GiB' ]
+			];
+			var factNodes = facts.map(function(f) {
+				return E('div', { 'class': 'rcf-slot-fact' }, [ nodeText('span', '', f[0]), nodeText('b', '', f[1]) ]);
+			});
+			return E('article', { 'class': 'rcf-slot', 'data-slot': letter }, [
+				E('div', { 'class': 'rcf-slot-head' }, [
+					nodeText('div', 'rcf-slot-letter', letter),
+					E('div', { 'class': 'rcf-slot-title' }, [ E('h3', {}, [ title ]), nodeText('p', '', subtitle) ]),
+					E('div', { 'class': 'rcf-slot-tags' }, [ currentChip, validChip ])
+				]),
+				E('div', { 'class': 'rcf-slot-facts' }, factNodes),
+				E('div', { 'class': 'rcf-slot-actions' }, [ bootBtn, pinBtn ])
+			]);
+		}
+
+		function buildBootPanel() {
+			slotAEl = buildSlotCard('A', '目标系统', 'p16 内核 · p18 rootfs / p29');
+			slotBEl = buildSlotCard('B', '过渡固件（本环境）', 'p17 内核 · p27 rootfs_1');
+
+			var intro = E('div', { 'class': 'rcf-notice' }, [
+				E('div', { 'class': 'rcf-notice-body' }, [
+					E('strong', {}, [ '切槽前会自动校验。' ]),
+					nodeText('span', '', '“切到 X 并重启”会先检查目标槽内核魔数与 rootfs 文件系统，通过后写入主/备 BOOTCONFIG 并立即重启；“设为默认启动槽”只写配置不重启。校验不通过的槽位按钮会被禁用。')
+				])
+			]);
+
+			var rebootCopy = E('div', { 'class': 'rcf-reboot-copy' }, [
+				E('b', {}, [ '只重启，不切换启动槽' ]),
+				E('span', {}, [ '按当前 BOOTCONFIG 重新启动设备。请确保没有安装任务在运行；如果刚刷完 iNextOS 或普通 OpenWrt，重启后就会进入槽 A。' ])
+			]);
+			btnReboot = E('button', { 'type': 'button', 'class': 'rcf-btn danger', 'click': rebootNow }, [ '立即重启设备' ]);
+			var rebootCard = E('section', { 'class': 'rcf-card rcf-reboot-card' }, [ rebootCopy, btnReboot ]);
+
+			return E('div', { 'class': 'rcf-panel', 'data-panel': 'boot', hidden: true }, [
+				intro,
+				E('div', { 'class': 'rcf-slot-grid' }, [ slotAEl, slotBEl ]),
+				rebootCard
+			]);
+		}
+
+		function buildMaintPanel() {
+			progressStatusEl = nodeText('div', 'rcf-summary-step', '状态：空闲 · 等待操作');
+			resultEl = E('div', { 'class': 'fwi-result' }, [ '' ]);
+			emptyEl = E('div', { 'class': 'fwi-empty' }, [ '点击其他标签页中的安装或启动按钮；执行后，这里会逐条显示格式化、下载、校验、解压与刷写进度。' ]);
+			taskListEl = E('div', { 'class': 'fwi-list' }, []);
+
+			preflightEl = E('pre', { 'class': 'rcf-pre', 'style': 'display:none' }, [ '' ]);
+			var preflightDetails = E('details', { 'class': 'rcf-details', 'style': 'margin-top:10px' }, [
+				E('summary', {}, [ '最近一次预检输出' ]),
+				E('div', { 'class': 'rcf-details-body' }, [ preflightEl ])
+			]);
+
+			logEl = E('pre', { 'class': 'rcf-pre' }, [ '(暂无日志)' ]);
+			logDetails = E('details', { 'class': 'rcf-details', 'style': 'margin-top:10px' }, [
+				E('summary', {}, [ '原始日志（排错用）' ]),
+				E('div', { 'class': 'rcf-details-body' }, [ logEl ])
+			]);
+			var exportBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': downloadLog }, [ '导出当前日志' ]);
+
+			var progressHead = E('div', { 'class': 'rcf-card-head' }, [
+				E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '执行进度' ]) ]),
+				nodeText('span', 'rcf-muted', '每秒刷新')
+			]);
+			var progressCard = E('section', { 'class': 'rcf-card', id: 'rcf-progress' }, [
+				progressHead,
+				progressStatusEl,
+				resultEl,
+				emptyEl,
+				taskListEl,
+				preflightDetails,
+				logDetails,
+				E('div', { 'class': 'rcf-log-tools' }, [ exportBtn ])
+			]);
+
+			historyEl = E('pre', { 'class': 'rcf-pre compact' }, [ '(加载中…)' ]);
+			backupsEl = E('pre', { 'class': 'rcf-pre compact' }, [ '(加载中…)' ]);
+			btnReloadHist = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': reloadHistoryAndBackups }, [ '刷新历史 / 备份' ]);
+			btnRestoreInx = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { restoreConfig('inextos'); } }, [ '恢复 iNextOS 配置' ]);
+			btnRestoreImwrt = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { restoreConfig('imwrt'); } }, [ '恢复 IMWrt 配置' ]);
+			var backupCard = E('section', { 'class': 'rcf-card' }, [
+				E('div', { 'class': 'rcf-card-head' }, [
+					E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '配置备份与安装历史' ]) ]),
+					btnReloadHist
+				]),
+				nodeText('p', 'rcf-card-desc', '每次安装前会尝试只读备份旧系统配置到 p28/fwinstaller-backup/：iNextOS 备份 /etc（tar.gz），IMWrt 备份 /etc/config（tar.gz）；安装历史追加到 p28/fwinstaller-history.log。恢复按钮使用最新一份对应备份，覆盖目标系统配置前请确认。'),
+				E('div', { 'class': 'rcf-history-label' }, [ nodeText('span', '', '最近安装历史') ]),
+				historyEl,
+				E('div', { 'class': 'rcf-history-label' }, [ nodeText('span', '', 'p28 配置备份文件') ]),
+				backupsEl,
+				E('div', { 'class': 'rcf-card-actions' }, [ btnRestoreInx, btnRestoreImwrt ])
+			]);
+
+			mirrorInput = E('input', {
+				'type': 'text',
+				'class': 'rcf-input',
+				'placeholder': 'https://example-mirror/',
+				'autocomplete': 'off',
+				'aria-label': 'GitHub 下载镜像前缀'
+			});
+			mirrorInput.addEventListener('input', function() { mirrorInput.dataset.edited = '1'; });
+			btnSaveMirror = E('button', { 'type': 'button', 'class': 'rcf-btn primary small', 'click': saveMirror }, [ '保存镜像前缀' ]);
+			var settingsCard = E('section', { 'class': 'rcf-card' }, [
+				E('div', { 'class': 'rcf-card-head' }, [
+					E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '下载与维护设置' ]) ])
+				]),
+				nodeText('p', 'rcf-card-desc', '镜像前缀会作为完整 GitHub URL 的前置代理（例如 https://ghproxy.net/）。清空并保存 = 直连 GitHub。仅影响之后的下载任务。'),
+				E('div', { 'class': 'rcf-stack' }, [
+					nodeText('label', 'rcf-field-label', '下载镜像前缀'),
+					E('div', { 'class': 'rcf-input-row' }, [ mirrorInput, btnSaveMirror ])
+				])
+			]);
+
+			return E('div', { 'class': 'rcf-panel', 'data-panel': 'maint', hidden: true }, [
+				progressCard,
+				backupCard,
+				settingsCard
+			]);
+		}
+
+		function buildDock() {
+			dockIcon = nodeText('div', 'rcf-dock-icon', '↻');
+			dockTitle = E('span', {}, [ '正在执行安装任务' ]);
+			dockPct = nodeText('span', '', '');
+			dockStep = nodeText('div', 'rcf-dock-step', '');
+			dockFill = E('i');
+			dockBar = E('div', { 'class': 'rcf-dock-bar' }, [ dockFill ]);
+			dockViewBtn = E('button', { 'type': 'button', 'class': 'rcf-btn small rcf-dock-btn', 'click': function() { switchTab('maint', true); } }, [ '详情' ]);
+			dockCloseBtn = E('button', { 'type': 'button', 'class': 'bd-icon-btn', 'title': '关闭任务提示', 'aria-label': '关闭任务提示', 'click': function(ev) { ev.stopPropagation(); dockDismissed = true; dock.classList.remove('is-visible'); } }, [ '×' ]);
+			dock = E('div', { 'class': 'rcf-dock', id: 'rcf-dock', 'role': 'status', 'aria-live': 'polite' }, [
+				dockIcon,
+				E('div', { 'class': 'rcf-dock-copy' }, [
+					E('div', { 'class': 'rcf-dock-title' }, [ dockTitle, dockPct ]),
+					dockStep,
+					dockBar
+				]),
+				dockViewBtn,
+				dockCloseBtn
+			]);
+			return dock;
+		}
+
+		/* ------------------------------------------------------------ initial load */
+		return Promise.all([ loadStatus(), loadTasks(), loadLog() ]).then(function(res) {
+			lastStatus = res[0];
+			lastTasks = res[1];
+			lastLog = res[2] || '';
+
+			var hero = buildHero();
+			var setup = buildSetupBar();
+			var tabbar = makeTabs();
+			var installPanel = buildInstallPanel();
+			var bootPanel = buildBootPanel();
+			var maintPanel = buildMaintPanel();
+			bootPanel.hidden = true;
+			maintPanel.hidden = true;
+			tabPanels = [ installPanel, bootPanel, maintPanel ];
+			var dockNode = buildDock();
+
+			var root = E('div', { 'class': 'rcf-deck' }, [
+				E('style', {}, [ TASK_CSS ]),
+				hero,
+				setup,
+				tabbar,
+				installPanel,
+				bootPanel,
+				maintPanel,
+				dockNode
+			]);
+			dock = dockNode;
+			if (logEl) logEl.textContent = lastLog || '(暂无日志)';
+
+			applyStatus(lastStatus);
+			renderTasks(lastTasks);
+			applyResult(lastStatus, lastTasks);
+			updateDock(lastStatus, lastTasks);
 			reloadHistoryAndBackups();
 			poll.add(refresh, 1);
 			return root;
 		});
-	},
-	handleSaveApply: null,
-	handleSave: null,
-	handleReset: null
+	}
 });

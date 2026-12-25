@@ -61,7 +61,7 @@
 2. 选择 `build-uboot` Release 的 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin` 上传并刷写。**修复版 U-Boot（`20261225-094322` 及之后）会同时更新 `0:APPSBL` 与 `0:APPSBL_1`；如果当前运行的还是旧版/原厂 U-Boot，第一次刷写只会写 `0:APPSBL`，重启进入新版后需要再刷一次同一个文件，才能把 `0:APPSBL_1` 也同步成修复版。**
 3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位进入新 U-Boot Web failsafe。
 4. 验证新 U-Boot：
-   - 首页/固件页应出现「U-Boot 双启动」卡片，显示当前启动槽和切换按钮；
+   - 首页/固件页应出现重排版后的「U-Boot 双启动」卡片（槽 A/B 双选项卡 + 当前槽高亮），并显示当前启动槽和切换按钮；
    - 固件升级页出现刷写目标槽选择（槽 A / 槽 B），并显示槽用途说明（槽 A 给普通固件/IMWrt，槽 B 仅给过渡固件）；
    - 若看不到卡片，说明刷入的不是 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin`（Release `uboot-ax1800pro-dualboot-*`）或仍运行旧 U-Boot，重新确认文件后重刷。
    - **U-Boot 与 GPT 是一套的**：如果第一步刷入了新布局 GPT，这一步必须刷配套新版 U-Boot；旧 U-Boot 不认识新 p29 布局。
@@ -129,7 +129,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 /usr/sbin/fwinstaller start inextos-mainline [tag]
 /usr/sbin/fwinstaller start imwrt-yes [tag]     # 或 imwrt-no；默认取最新时间戳 Release
 /usr/sbin/fwinstaller start-local imwrt-yes /mnt/mmcblk0p28/upload/imwrt-yes [tag]
-/usr/sbin/fwinstaller start-openwrt /mnt/mmcblk0p28/upload/sysupgrade.bin
+/usr/sbin/fwinstaller start-openwrt /mnt/mmcblk0p28/upload/sysupgrade.bin   # 也可直接传 factory.bin（FIT+squashfs）
 /usr/sbin/fwinstaller start-kernel-only [tag]   # iNextOS 仅 p16 内核 + p29/lib/modules
 /usr/sbin/fwinstaller start-kmod-only imwrt-yes [tag]
 /usr/sbin/fwinstaller history | backups
@@ -142,6 +142,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 
 - 源码补丁位于 `uboot/patches/0001-failsafe-dual-boot-slot.patch`，说明见 `uboot/README.md`；由 `.github/workflows/build-uboot.yml` 自动构建并发布 `uboot-ax1800pro-dualboot-*` Release，**无定时任务**。
 - Web failsafe 固件刷写页新增刷写目标槽（槽 A `0:HLOS`+`rootfs`，槽 B `0:HLOS_1`+`rootfs_1`）以及启动槽切换按钮；`/bootslot` 接口读写 `bootconfig`。
+- Web failsafe 界面已重排版：顶部状态栏 + 深色侧栏，系统信息页为双卡仪表盘 + 双启动卡片 + 分区通栏，固件/ART 等上传页为 8/4 工作台布局，移动端自动单列；「U-Boot 双启动」卡片提供槽 A/B 双选项卡、当前槽高亮与刷写目标选择。
 - Web failsafe 上传 GPT 时自动按本机 eMMC 容量调整 p29 结束扇区、修正保护性 MBR，并同时写入主 GPT（LBA0–33）和盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
 - 槽 B 配合 GPT：p18 命名 `rootfs` 留给普通固件/IMWrt，p20 命名 `rootfs_legacy`，p27 命名 `rootfs_1` 放 1GiB 过渡固件，p16/p17 各扩容至 64MiB。
 - 过渡安装器安装 iNextOS 时只写 p16+p29、保留 p17/p18/p27，完成后用 `fwgpt bootslot 0` 自动切回槽 A；因此从 p17 过渡固件安装完 iNextOS 重启即进入 p16，无需再次进 U-Boot 切槽。
@@ -151,8 +152,10 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 基于 OpenWrt `openwrt-25.12` 最新 6.12 内核与亚瑟 DTS，保留 BTF/eBPF/KPROBES。
 - 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite。
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
-- 每次安装目标系统前都会先格式化 p28 和 p29；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
-- `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`、`luci-theme-vantage`；版本信息写入 `build-versions.txt` 和 Release 说明。
+- 安装 iNextOS / IMWrt 前会先尝试备份旧配置并格式化 p28、p29；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
+- 过渡固件启动后由 `S99p29-automount` 检查 p29：已有有效文件系统则自动挂载到 `/mnt/mmcblk0p29`，仍为 raw 时跳过并记录日志，不自动格式化。
+- 内置自研 **Bootdeck** 恢复主题（`package/luci-theme-bootdeck`，不依赖上游主题包）：深色 bootloader 控制台外观，桌面左侧固定导航 + 可滚动菜单 + 固定底部「安装系统 / 重启设备」，移动端抽屉菜单 + 底部快捷栏（概览 / 安装系统 / 网络 / 重启），顶栏实时显示当前启动槽，独立登录页，支持深色 / 浅色 / 跟随系统切换。
+- `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`；Bootdeck 主题随仓库本地构建，不再从上游覆盖；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro.manifest`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`（构建配置未启用 initramfs，不发布 initramfs.itb）。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
 
 ## GPT 分区工作流
@@ -162,17 +165,17 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 工作流内本地校验：在 64G/128G/256G 测试扇区数上运行 `fwgpt adjust`，校验主/备份 GPT 头部 CRC、条目 CRC、p1–p28 不变及 p29 结束边界；并运行 `bootslot` 回归测试。
 - 实际设备上由过渡固件安装器调用 `fwgpt adjust`，或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制。
 
-## 固件安装界面启动槽控制
+## Bootdeck 恢复控制台与启动槽控制
 
 > 「固件安装器」的 iNextOS 系列只保留 **iNextOS 主线测试版**（`leileia-bot/ax1800pro-iNextOS`），使用 p28/p29 布局，只写 p16+p29 并保留槽 B（p27 过渡固件）。
 
+安装器页面采用 Bootdeck 三段式 deck，像“第二个 U-Boot”一样按任务分页：
 
-过渡固件 LuCI 的“过渡固件安装器”页面新增“启动槽与重启”卡片：
-
-- **执行重启**：不修改 BOOTCONFIG，直接重启当前默认槽。
-- **槽 A 启动 / 槽 B 启动**：写入主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 槽位后立即重启，进入槽 A（p16+p18；iNextOS 内核用 p29）或槽 B（p17+p27）。
-- **固定槽 A 启动 / 固定槽 B 启动**：只固定 BOOTCONFIG 默认启动槽，不立即重启。
-- 安装任务运行期间上述按钮自动禁用，后端也会拒绝执行，避免和刷写流程冲突。
+- **顶部状态总览**：显示当前启动槽、GPT 布局、过渡内核版本、eMMC 寿命/Pre-EOL/dmesg 报错，以及槽 A / 槽 B 校验状态；GPT 未初始化时顶部提示栏直接提供「刷入兼容 GPT」，已就绪时折叠为「重写兼容 GPT」。
+- **系统安装**：iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO（并排双变体）、普通 OpenWrt / ImmortalWrt 卡片；每张卡片保留「预检」「刷入此版本 / 刷入槽 A 并重启」、指定 Release 标签与折叠的本地目录离线安装，卡片内另有仅更新内核 + 模块或仅更新 kmod 的局部升级。
+- **启动与槽位**：槽 A、槽 B 各一张独立卡片，显示引导内核/rootfs/数据盘事实、当前槽高亮与校验徽章；「切到 A/B 并重启」写入主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 槽位后立即重启；「设为默认启动槽」只固定配置不重启；底部另有「立即重启设备」不修改 BOOTCONFIG。安装任务运行期间上述按钮自动禁用，后端也会拒绝执行，避免和刷写流程冲突。
+- **维护与日志**：执行进度卡片（逐任务百分比、已下载/总量、速度、ETA、耗时、原始日志折叠保留）、配置备份与安装历史、下载镜像前缀设置。
+- **底部任务 Dock**：在「系统安装」或「启动与槽位」页执行任务时悬浮显示进度与状态，可一键跳到「维护与日志」详情；所有危险操作使用主题内确认弹窗而非浏览器原生 confirm。
 
 
 ## 固件安装器 1.4.1 增强
@@ -180,7 +183,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - **安装前一键预检**：每个版本卡片新增「预检」，正式刷入前也会自动预检；检查过渡固件启动环境、GPT 布局、p16/p18/p29 容量、Release 资源可达性、iNextOS `install-to-emmc.sh` 的 p29 布局与 eMMC 健康，不通过会阻止安装。
 - **指定 Release 标签**：版本输入框可留空（latest）或填写具体 tag；`start` / `start-local` 后端会按变体校验 tag 格式。
 - **本地固件目录安装**：版本卡片新增「本地目录安装」。本地模式不格式化 p28，只读取目录内同批 Release 文件（iNextOS 需 `inextos-kernel.itb`、`inextos-rootfs-ax1800pro.ext4.xz`、`install-to-emmc.sh`、`sha256sums.txt`；IMWrt 需 `immortalwrt-qualcommax-ipq60xx-jdcloud_re-ss-01-squashfs-sysupgrade.bin` 与 `kmod-<tag>.zip`），仍会校验/写入目标槽。文件可通过 SCP 等方式先放到 `/mnt/mmcblk0p28/upload/...`。
-- **普通 OpenWrt / ImmortalWrt 固件**：新增「刷入普通 OpenWrt 到槽 A」卡片，读取设备本地 sysupgrade tar（含 kernel/root），直接写 p16+p18，保留 p17/p27 与 p28/p29，完成后切槽 A 并重启。
+- **普通 OpenWrt / ImmortalWrt 固件**：「普通 OpenWrt / ImmortalWrt（写入槽 A）」卡片支持两种设备本地固件：标准 sysupgrade tar（含 kernel/root）和 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY/ImmortalWrt 构建，自动定位 squashfs 偏移）。安装器拆分写入 p16 内核 + p18 rootfs，保留 p17/p27 过渡固件与 p28 数据；p29 若无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），供目标系统首次启动后自动挂载到 `/mnt/mmcblk0p29`，完成后切槽 A 并重启。
 - **切槽前校验**：`set-slot` / `boot` 写入 BOOTCONFIG 前检查目标槽内核 FIT/uImage 魔数与 rootfs ext4/squashfs 标识；槽 A 接受 p18 或 p29 rootfs，校验不通过直接拒绝并禁用对应按钮。
 - **启动失败回退说明**：U-Boot Web 的槽位切换与过渡安装器的切槽校验可用于失败时快速回退槽 B；**自动 bootcount/upgrade flag 回退未启用**（需要目标系统启动成功回报机制，避免正常重启被误判回退），继续保留 p27 过渡固件作为安全兜底。
 - **配置备份与恢复**：安装 iNextOS 前尝试只读备份旧 p29 `/etc` 到 `p28/fwinstaller-backup/inextos-etc-*.tar.gz`；安装 IMWrt 前尝试从 p22/p18 备份旧 `/etc/config` 到 `imwrt-config-*.tar.gz`。页面提供「恢复 iNextOS 配置 / 恢复 IMWrt 配置」（使用最新一份对应备份；IMWrt 恢复依赖可写的 p22/p29 配置分区）。

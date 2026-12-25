@@ -1,0 +1,118 @@
+{#
+ Bootdeck theme — login page.
+ Standalone (does not include header/footer) so no menu or host details leak
+ to anonymous visitors. Supports LuCI authentication plugin fields/messages.
+-#}
+{%
+	const host = (() => { const h = uci.get_first('system', 'system', 'hostname'); return (type(h) == 'string' && length(h)) ? substr(h, 0, 63) : null; })();
+	const dist = (version?.distname ?? 'OpenWrt') + (version?.distversion ? ' ' + version.distversion : '');
+-%}
+<!DOCTYPE html>
+<html lang="{{ entityencode(dispatcher.lang ?? 'zh_cn', true) }}" data-bd-mode="dark" data-bd-theme="dark" data-darkmode="true">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#071017">
+<meta name="robots" content="noindex">
+<title>{{ entityencode(_('Log in'), true) }} · Bootdeck</title>
+<script>
+(function () {
+	var r = document.documentElement, p = 'dark';
+	try { p = localStorage.getItem('bd.theme') || 'dark'; } catch (e) {}
+	if (p !== 'light' && p !== 'auto') p = 'dark';
+	var m = p === 'auto' ? ((window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark') : p;
+	r.setAttribute('data-bd-theme', p);
+	r.setAttribute('data-bd-mode', m);
+	r.setAttribute('data-darkmode', m === 'dark' ? 'true' : 'false');
+})();
+</script>
+<link rel="stylesheet" href="{{ media }}/base.css">
+<link rel="stylesheet" href="{{ media }}/bootdeck.css">
+<link rel="icon" href="{{ media }}/icon.svg" type="image/svg+xml">
+<script src="{{ media }}/bootdeck.js" defer></script>
+</head>
+<body class="bd-login-body">
+<main class="bd-login-page">
+	<div class="bd-login-shell">
+		<section class="bd-login-hero">
+			<div>
+				<span class="bd-brand">
+					<span class="bd-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="12" r="2.2"/><path d="M18 17v3M15.5 19h5"/></svg></span>
+					<span class="bd-brand-text"><b>Bootdeck</b><small>Recovery Environment</small></span>
+				</span>
+				<h2>AX1800 Pro<br>恢复控制台</h2>
+				<p>双启动槽 B 维护环境：安装固件、切换启动槽、恢复配置，都在一个控制台里完成。</p>
+				<div class="bd-login-facts">
+					<span class="bd-login-fact">槽 B · p17 内核 + p27 rootfs_1</span>
+					<span class="bd-login-fact">p28 下载区 · p29 数据盘</span>
+					<span class="bd-login-fact">支持 iNextOS / IMWrt / factory.bin</span>
+				</div>
+			</div>
+			<div class="bd-login-hero-foot">{{ entityencode(dist, true) }} · 192.168.1.1</div>
+		</section>
+
+		<section class="bd-login-panel">
+			<h1>{{ entityencode(host ?? '登录控制台', true) }}</h1>
+			<p class="bd-login-sub">输入管理员密码进入固件安装器与启动槽控制</p>
+
+{% if (fuser && !auth_plugin): %}
+			<div class="bd-login-error" role="alert">{{ entityencode(_('Invalid username and/or password! Please try again.'), true) }}</div>
+{% endif %}
+
+			<form method="post" class="bd-login-form">
+				<label class="bd-field" for="luci_username">
+					<span class="bd-field-label">{{ entityencode(_('Username'), true) }}</span>
+					<input class="cbi-input-text" id="luci_username" type="text" name="luci_username" autocomplete="username" autocapitalize="off" spellcheck="false" required value="{{ entityencode(duser ?? '', true) }}">
+				</label>
+				<label class="bd-field" for="luci_password">
+					<span class="bd-field-label">{{ entityencode(_('Password'), true) }}</span>
+					<input class="cbi-input-password" id="luci_password" type="password" name="luci_password" autocomplete="current-password">
+				</label>
+{% if (auth_fields): %}
+{% for (let field in auth_fields): %}
+				<label class="bd-field" for="{{ entityencode(field.name, true) }}">
+					<span class="bd-field-label">{{ entityencode(_(field.label ?? field.name), true) }}</span>
+					<input class="cbi-input-text" id="{{ entityencode(field.name, true) }}" type="{{ entityencode(field.type ?? 'text', true) }}" name="{{ entityencode(field.name, true) }}"
+						{% if (field.placeholder): %}placeholder="{{ entityencode(field.placeholder, true) }}"{% endif %}
+						{% if (field.inputmode): %}inputmode="{{ entityencode(field.inputmode, true) }}"{% endif %}
+						{% if (field.pattern): %}pattern="{{ entityencode(field.pattern, true) }}"{% endif %}
+						{% if (field.maxlength): %}maxlength="{{ entityencode('' + field.maxlength, true) }}"{% endif %}
+						{% if (field.autocomplete): %}autocomplete="{{ entityencode(field.autocomplete, true) }}"{% endif %}
+						{% if (field.required): %}required{% endif %}>
+				</label>
+{% endfor %}
+{% endif %}
+{% if (auth_html): %}
+				<div class="bd-login-plugin">{{ auth_html }}</div>
+{% endif %}
+{% if (auth_message): %}
+				<div class="bd-login-info" role="status">{{ entityencode(auth_message, true) }}</div>
+{% endif %}
+				<button type="submit" class="bd-login-submit">{{ entityencode(_('Log in'), true) }}</button>
+			</form>
+
+			<div class="bd-login-foot">
+				<span>Bootdeck · Recovery OS</span>
+				<button type="button" data-bd-theme-toggle>切换外观</button>
+			</div>
+		</section>
+	</div>
+</main>
+<script>
+(function () {
+	var input = document.querySelector('input[name="luci_password"]');
+	if (input) input.focus();
+})();
+</script>
+{% if (auth_assets): %}
+{% for (let asset in auth_assets): %}
+{% if (asset?.type == 'script'): %}
+<script src="{{ entityencode(asset.src, true) }}"></script>
+{% elif (asset?.type == 'style' || asset?.type == 'css'): %}
+<link rel="stylesheet" href="{{ entityencode(asset.src, true) }}">
+{% endif %}
+{% endfor %}
+{% endif %}
+</body>
+</html>

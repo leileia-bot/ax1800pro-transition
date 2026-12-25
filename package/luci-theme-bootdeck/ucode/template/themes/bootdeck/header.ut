@@ -1,0 +1,129 @@
+{#
+ Bootdeck theme — header shell.
+ Data: hostname/pages come from server; menu + live slot status are filled
+ by menu-bootdeck.js after login. Keeps LuCI's required #indicators,
+ #maincontent and #tabmenu nodes, and includes translations + cbi.js before
+ LuCI's own L script (injected by the core wrapper after this template).
+-#}
+{%
+	http.prepare_content('text/html; charset=UTF-8');
+
+	const authed = !!ctx.authsession;
+	const found = !!dispatched?.action?.type && dispatched.action.type != 'firstchild';
+	const page_title = !authed ? null : !found ? _('Not found') : dispatched?.title ? striptags(_(dispatched.title)) : null;
+	const lang = entityencode(dispatcher.lang ?? 'zh_cn', true);
+	const hostname = (() => {
+		const h = authed ? uci.get_first('system', 'system', 'hostname') : null;
+		return (type(h) == 'string' && length(h)) ? substr(h, 0, 63) : null;
+	})();
+-%}
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-bd-mode="dark" data-bd-theme="dark" data-darkmode="true">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#071017">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>{{ page_title ? entityencode(page_title, true) + ' · ' : '' }}Bootdeck</title>
+<script>
+(function () {
+	var r = document.documentElement, p = 'dark';
+	try { p = localStorage.getItem('bd.theme') || 'dark'; } catch (e) {}
+	if (p !== 'light' && p !== 'auto') p = 'dark';
+	var m = p === 'auto' ? ((window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark') : p;
+	r.setAttribute('data-bd-theme', p);
+	r.setAttribute('data-bd-mode', m);
+	r.setAttribute('data-darkmode', m === 'dark' ? 'true' : 'false');
+})();
+</script>
+<link rel="stylesheet" href="{{ media }}/base.css">
+<link rel="stylesheet" href="{{ media }}/bootdeck.css">
+{% if (node?.css): %}
+<link rel="stylesheet" href="{{ resource }}/{{ node.css }}">
+{% endif %}
+{% if (css): %}
+<style>{{ css }}</style>
+{% endif %}
+<link rel="icon" href="{{ media }}/icon.svg" type="image/svg+xml">
+<script src="{{ entityencode(dispatcher.build_url('admin/translations', dispatcher.lang), true) }}"></script>
+<script src="{{ resource }}/cbi.js"></script>
+<script src="{{ media }}/bootdeck.js" defer></script>
+</head>
+<body class="lang_{{ lang }}{{ authed ? ' bd-authed' : ' bd-anon-body' }}{{ blank_page ? ' bd-blank-body' : '' }}" data-page="{{ entityencode(join('-', ctx.request_path), true) }}">
+{% if (blank_page): %}
+<div id="indicators" hidden></div>
+<main id="maincontent" class="bd-main"><div class="bd-main-inner">
+{% elif (!authed): %}
+<div class="bd-anon">
+	<div class="bd-anon-bar">
+		<span class="bd-brand">
+			<span class="bd-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="12" r="2.2"/><path d="M18 17v3M15.5 19h5"/></svg></span>
+			<span class="bd-brand-text"><b>Bootdeck</b><small>Recovery Environment</small></span>
+		</span>
+	</div>
+	<main id="maincontent" class="bd-main"><div class="bd-main-inner">
+{% else %}
+<a class="bd-skip" href="#maincontent">跳到主要内容</a>
+<div class="bd-app">
+	<aside class="bd-rail" id="bd-rail" aria-label="主导航">
+		<div class="bd-rail-head">
+			<a class="bd-brand" href="{{ dispatcher.build_url('admin') }}" aria-label="返回首页">
+				<span class="bd-brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h6"/><circle cx="18" cy="12" r="2.2"/><path d="M18 17v3M15.5 19h5"/></svg></span>
+				<span class="bd-brand-text"><b>Bootdeck</b><small>AX1800 Pro · Recovery</small></span>
+			</a>
+			<button type="button" class="bd-icon-btn bd-drawer-close" id="bd-drawer-close" aria-label="关闭菜单" title="关闭菜单">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+			</button>
+		</div>
+		<a class="bd-slot-card" id="bd-slot-card" href="{{ dispatcher.build_url('admin/services/fwinstaller') }}" data-state="ok" title="打开固件安装器">
+			<span class="bd-slot-dot" aria-hidden="true"></span>
+			<span class="bd-slot-card-copy">
+				<b data-slot-title>读取启动槽…</b>
+				<small data-slot-sub>fwinstaller status</small>
+			</span>
+			<svg class="bd-slot-card-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+		</a>
+		<nav class="bd-nav" id="bd-nav" aria-label="菜单"></nav>
+		<div class="bd-rail-foot">
+			<a class="bd-rail-action primary" href="{{ dispatcher.build_url('admin/services/fwinstaller') }}">
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16"/></svg>
+				安装系统
+			</a>
+			<a class="bd-rail-action" href="{{ dispatcher.build_url('admin/services/reboot') }}">
+				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8a8.5 8.5 0 1 1-1 7M4 3v6h6"/></svg>
+				重启设备
+			</a>
+		</div>
+	</aside>
+	<div class="bd-drawer-scrim" id="bd-scrim" aria-hidden="true"></div>
+	<div class="bd-body">
+		<div class="bd-topbar">
+			<button type="button" class="bd-icon-btn bd-menu-btn" id="bd-menu-btn" aria-label="打开菜单" aria-controls="bd-rail" aria-expanded="false">
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+			</button>
+			<div class="bd-topbar-title">
+				<span class="bd-crumb-cat" id="bd-crumb-cat"></span>
+				<h1 class="bd-page-title">{{ entityencode(page_title ?? '控制台', true) }}</h1>
+			</div>
+			<div class="bd-topbar-actions">
+				<div id="indicators" class="bd-indicators" aria-live="polite"></div>
+				<a class="bd-slot-chip" id="bd-slot-chip" href="{{ dispatcher.build_url('admin/services/fwinstaller') }}" hidden data-slot="unknown">读取槽位…</a>
+				<a class="bd-quick-btn" href="{{ dispatcher.build_url('admin/services/fwinstaller') }}">
+					<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16"/></svg>
+					安装系统
+				</a>
+				<button type="button" class="bd-icon-btn bd-theme-toggle" data-bd-theme-toggle aria-label="切换外观" title="切换外观">
+					<svg class="bd-ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>
+					<svg class="bd-ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.5A7.5 7.5 0 0 1 9.5 4.5a7.5 7.5 0 1 0 10 10z"/></svg>
+				</button>
+				<a class="bd-icon-btn" href="{{ dispatcher.build_url('admin/logout') }}" aria-label="退出登录" title="退出登录">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/></svg>
+				</a>
+			</div>
+		</div>
+		<div class="bd-tabs" id="tabmenu" hidden></div>
+		<main id="maincontent" class="bd-main"><div class="bd-main-inner">
+{% endif %}

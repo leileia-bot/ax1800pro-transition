@@ -1,0 +1,36 @@
+#!/bin/sh /etc/rc.common
+# Transition firmware: auto-mount p29 (rootfs_large) when it holds a valid filesystem.
+# Raw/unformatted p29 is left alone so fwinstaller can format/write it without conflict.
+START=99
+STOP=10
+
+DEV=/dev/mmcblk0p29
+MNT=/mnt/mmcblk0p29
+
+is_mounted() {
+	awk -v d="$DEV" '$1 == d { found = 1 } END { exit !found }' /proc/mounts 2>/dev/null
+}
+
+mount_p29() {
+	[ -b "$DEV" ] || return 0
+	is_mounted && return 0
+	fs="$(blkid -o value -s TYPE "$DEV" 2>/dev/null | head -n 1)"
+	if [ -z "$fs" ]; then
+		logger -t p29-automount "skip $DEV: no supported filesystem"
+		return 0
+	fi
+	mkdir -p "$MNT" || return 0
+	if mount -t "$fs" -o rw,noatime "$DEV" "$MNT" >/dev/null 2>&1; then
+		logger -t p29-automount "mounted $DEV ($fs) on $MNT"
+	else
+		logger -t p29-automount "mount $DEV ($fs) on $MNT failed"
+	fi
+}
+
+boot() {
+	mount_p29
+}
+
+start() {
+	mount_p29
+}
