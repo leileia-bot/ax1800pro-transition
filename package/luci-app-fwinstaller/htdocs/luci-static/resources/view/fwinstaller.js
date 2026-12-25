@@ -238,15 +238,25 @@ return view.extend({
 			return m[1] + '-' + m[2] + '-' + m[3] + ' ' + m[4] + ':' + m[5] + ':' + m[6];
 		}
 
-		function setGitInfo(el, tag) {
+		function setGitInfo(el, tag, state) {
 			if (!el) return;
 			el.textContent = '';
-			if (!tag) {
+			el.classList.remove('is-missing', 'is-error');
+			if (state === 'running' || tagFetching && !tag) {
 				el.classList.add('is-missing');
-				el.textContent = tagFetching ? 'Git 当前固件：正在读取最新 Release 信息…' : 'Git 当前固件：尚未获取（点右上角「刷新 Git 信息」）';
+				el.textContent = 'Git 当前固件：正在连接 GitHub 获取最新 Release 信息…';
 				return;
 			}
-			el.classList.remove('is-missing');
+			if (state === 'timeout') {
+				el.classList.add('is-error');
+				el.textContent = 'Git 当前固件：拉取超时（无法连接 GitHub，已尝试直连与镜像）';
+				return;
+			}
+			if (!tag) {
+				el.classList.add('is-missing');
+				el.textContent = 'Git 当前固件：尚未获取（点右上角「刷新 Git 信息」）';
+				return;
+			}
 			el.appendChild(document.createTextNode('Git 当前固件：'));
 			el.appendChild(E('b', {}, [ tag ]));
 			var t = fmtTagTime(tag);
@@ -375,9 +385,9 @@ return view.extend({
 			});
 
 			/* Git 当前固件与构建时间 */
-			setGitInfo(tagInfoInx, st.inextos_mainline_tag || '');
-			setGitInfo(tagInfoYes, st.imwrt_yes_tag || '');
-			setGitInfo(tagInfoNo, st.imwrt_no_tag || '');
+			setGitInfo(tagInfoInx, st.inextos_mainline_tag || '', st.inextos_tag_state || '');
+			setGitInfo(tagInfoYes, st.imwrt_yes_tag || '', st.imwrt_yes_tag_state || '');
+			setGitInfo(tagInfoNo, st.imwrt_no_tag || '', st.imwrt_no_tag_state || '');
 
 			/* inputs */
 			if (mirrorInput && mirrorInput.dataset.edited !== '1' && st.mirror !== undefined) mirrorInput.value = st.mirror || '';
@@ -570,10 +580,9 @@ return view.extend({
 		}
 
 		function refreshTags() {
-			if (btnRefreshTags) btnRefreshTags.disabled = true;
-			if (stepEl) stepEl.textContent = '正在获取 Git 最新固件信息…';
+			if (stepEl) stepEl.textContent = '正在连接 GitHub 获取最新固件信息…';
 			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function(r) {
-				if (r.code !== 0) alertDialog('清空缓存失败', r.stderr || r.stdout || ('exit ' + r.code));
+				if (r.code !== 0) alertDialog('启动获取失败', r.stderr || r.stdout || ('exit ' + r.code));
 				return refresh();
 			}).catch(function(e) {
 				alertDialog('调用失败', String(e));
@@ -1183,7 +1192,7 @@ return view.extend({
 			updateDock(lastStatus, lastTasks);
 			reloadHistoryAndBackups();
 			poll.add(refresh, 1);
-			if (!lastStatus.inextos_mainline_tag || !lastStatus.imwrt_yes_tag || !lastStatus.imwrt_no_tag) prefetchTagsSilent();
+			if (!lastStatus.inextos_mainline_tag || !lastStatus.imwrt_yes_tag || !lastStatus.imwrt_no_tag || [ 'inextos_tag_state', 'imwrt_yes_tag_state', 'imwrt_no_tag_state' ].some(function(k) { return lastStatus[k] !== 'ok' && lastStatus[k] !== 'running'; })) prefetchTagsSilent();
 			return root;
 		});
 	}
