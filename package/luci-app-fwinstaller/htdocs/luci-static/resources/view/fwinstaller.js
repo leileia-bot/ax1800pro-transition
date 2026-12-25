@@ -253,7 +253,7 @@ return view.extend({
 			function tick() {
 				if (finished) return;
 				var sec = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-				elapsedEl.textContent = '已等待 ' + sec + ' 秒 · 预检完成后会自动弹出确认框';
+				elapsedEl.textContent = '已等待 ' + sec + ' 秒 · ' + (opts.hint || '预检完成后会自动弹出确认框');
 			}
 			function close() {
 				if (finished) return;
@@ -620,11 +620,22 @@ return view.extend({
 		}
 
 		function refreshTags() {
+			if (preflightBusy) return;
+			preflightBusy = true;
 			if (stepEl) stepEl.textContent = '正在连接 GitHub 获取最新固件信息…';
+			var loading = loadingDialog({
+				title: '正在获取最新 Git 信息',
+				message: '正在通过 GitHub 直连检查各固件最新 Release，请稍候…',
+				hint: '完成后自动关闭此提示'
+			});
 			fs.exec('/usr/sbin/fwinstaller', [ 'refresh-tags' ]).then(function(r) {
+				loading.close();
+				preflightBusy = false;
 				if (r.code !== 0) alertDialog('启动获取失败', r.stderr || r.stdout || ('exit ' + r.code));
 				return refresh();
 			}).catch(function(e) {
+				loading.close();
+				preflightBusy = false;
 				alertDialog('调用失败', String(e));
 				refresh();
 			});
@@ -1134,7 +1145,7 @@ return view.extend({
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS 与 IMWrt 均从 GitHub 最新 Release 拉取安装，下载支持重试、镜像前缀、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS 与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
 				])
 			]);
 
