@@ -829,11 +829,13 @@ return view.extend({
 		}
 
 		function osCard(cfg) {
+			var titleKids = [ cfg.title ];
+			if (cfg.badge) titleKids.push(nodeText('span', 'rcf-badge ' + (cfg.badgeClass || 'teal'), cfg.badge));
 			return E('article', { 'class': 'rcf-os-card', 'data-accent': cfg.accent || 'teal' }, [
 				E('div', { 'class': 'rcf-os-head' }, [
 					nodeText('div', 'rcf-os-mark', cfg.mark || 'OS'),
 					E('div', { 'class': 'rcf-os-titles' }, [
-						E('h3', {}, [ cfg.title, cfg.badge ? nodeText('span', 'rcf-badge ' + (cfg.badgeClass || 'teal'), cfg.badge) : null ]),
+						E('h3', {}, titleKids),
 						nodeText('p', '', cfg.subtitle || '')
 					])
 				]),

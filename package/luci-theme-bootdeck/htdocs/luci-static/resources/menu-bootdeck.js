@@ -25,7 +25,8 @@ var ICONS = {
 	reboot: [ [ 'path', { d: 'M5 8a8.5 8.5 0 1 1-1 7M4 3v6h6' } ] ],
 	storage: [ [ 'ellipse', { cx: '12', cy: '6', rx: '7', ry: '2.5' } ], [ 'path', { d: 'M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5' } ] ],
 	dashboard: [ [ 'rect', { x: '3.5', y: '3.5', width: '7', height: '9', rx: '1.5' } ], [ 'rect', { x: '13.5', y: '3.5', width: '7', height: '5', rx: '1.5' } ], [ 'rect', { x: '13.5', y: '11.5', width: '7', height: '9', rx: '1.5' } ], [ 'rect', { x: '3.5', y: '15.5', width: '7', height: '5', rx: '1.5' } ] ],
-	generic: [ [ 'circle', { cx: '12', cy: '12', r: '8' } ], [ 'circle', { cx: '12', cy: '12', r: '2.2' } ] ]
+	generic: [ [ 'circle', { cx: '12', cy: '12', r: '8' } ], [ 'circle', { cx: '12', cy: '12', r: '2.2' } ] ],
+	chevron: [ [ 'path', { d: 'm7 10 5 5 5-5' } ] ]
 };
 
 function iconFor(name) {
@@ -79,17 +80,30 @@ function titleOf(node) {
 }
 
 function appendLink(box, label, href, iconName, active) {
+	var children = [];
+	if (iconName) children.push(makeIcon(iconName));
+	children.push(E('span', { 'class': 'bd-nav-text' }, [ label ]));
 	var a = E('a', {
 		'class': 'bd-nav-link' + (active ? ' active' : ''),
 		'href': href,
 		'aria-current': active ? 'page' : null,
 		'title': label
-	}, [
-		iconName ? makeIcon(iconName) : null,
-		E('span', { 'class': 'bd-nav-text' }, [ label ])
-	]);
+	}, children);
 	box.appendChild(a);
 	return a;
+}
+
+var NAV_COLLAPSE_KEY = 'bd.nav.collapsed';
+
+function loadCollapsed() {
+	try {
+		var v = JSON.parse(window.localStorage.getItem(NAV_COLLAPSE_KEY) || '[]');
+		return Array.isArray(v) ? v.map(String) : [];
+	} catch (e) { return []; }
+}
+
+function saveCollapsed(list) {
+	try { window.localStorage.setItem(NAV_COLLAPSE_KEY, JSON.stringify(list)); } catch (e) {}
 }
 
 function renderNav(tree) {
@@ -105,6 +119,7 @@ function renderNav(tree) {
 	var mode = modes.find(function (m) { return m.name === req[0]; }) || modes[0];
 	var cats = ui.menu.getChildren(mode);
 	var base = mode.name;
+	var collapsedList = loadCollapsed();
 
 	cats.forEach(function (cat) {
 		var catTitle = titleOf(cat) || cat.name;
@@ -114,10 +129,33 @@ function renderNav(tree) {
 		if (!children.length) {
 			appendLink(group, catTitle, L.url(base, cat.name), iconFor(cat.name), isActivePath(cat.name));
 		} else {
-			group.appendChild(E('div', { 'class': 'bd-nav-label' }, [
+			var hasActive = children.some(function (child) { return isActivePath(cat.name, child.name); });
+			var collapsed = !hasActive && collapsedList.indexOf(cat.name) >= 0;
+			if (hasActive) {
+				var catEl = document.getElementById('bd-crumb-cat');
+				if (catEl) catEl.textContent = catTitle;
+			}
+			var toggle = E('button', {
+				'type': 'button',
+				'class': 'bd-nav-label bd-nav-toggle',
+				'aria-expanded': collapsed ? 'false' : 'true',
+				'title': (collapsed ? '展开 ' : '折叠 ') + catTitle
+			}, [
 				makeIcon(iconFor(cat.name)),
-				E('span', {}, [ catTitle ])
-			]));
+				E('span', { 'class': 'bd-nav-label-text' }, [ catTitle ]),
+				E('span', { 'class': 'bd-nav-chevron', 'aria-hidden': 'true' }, [ makeIcon('chevron') ])
+			]);
+			toggle.addEventListener('click', function () {
+				var nowCollapsed = !group.classList.contains('is-collapsed');
+				var saved = loadCollapsed().filter(function (n) { return n !== cat.name; });
+				if (nowCollapsed) saved.push(cat.name);
+				saveCollapsed(saved);
+				group.classList.toggle('is-collapsed', nowCollapsed);
+				toggle.setAttribute('aria-expanded', nowCollapsed ? 'false' : 'true');
+				toggle.setAttribute('title', (nowCollapsed ? '展开 ' : '折叠 ') + catTitle);
+			});
+			if (collapsed) group.classList.add('is-collapsed');
+			group.appendChild(toggle);
 			var list = E('div', { 'class': 'bd-nav-list' });
 			children.forEach(function (child) {
 				var cTitle = titleOf(child) || child.name;
@@ -126,10 +164,6 @@ function renderNav(tree) {
 				var item = E('div', { 'class': 'bd-nav-item' });
 				appendLink(item, cTitle, href, null, isCurrent);
 				list.appendChild(item);
-				if (isCurrent) {
-					var catEl = document.getElementById('bd-crumb-cat');
-					if (catEl) catEl.textContent = catTitle;
-				}
 			});
 			group.appendChild(list);
 		}
@@ -219,7 +253,7 @@ function updateSlotUI(st) {
 }
 
 function refreshSlot() {
-	fs.exec('/usr/sbin/fwinstaller', [ 'status' ]).then(function (r) {
+	fs.exec('/usr/sbin/fwinstaller', [ 'quick-status' ]).then(function (r) {
 		updateSlotUI(parseStatus(r.stdout || ''));
 	}).catch(function () { /* keep conservative defaults */ });
 }

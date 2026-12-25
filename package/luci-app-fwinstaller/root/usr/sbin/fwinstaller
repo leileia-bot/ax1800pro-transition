@@ -198,13 +198,28 @@ slot_check_reason() {
 }
 
 slot_current() {
-	if grep -q 'root=/dev/mmcblk0p27' /proc/cmdline 2>/dev/null; then
-		echo B
-	elif grep -qE 'root=/dev/mmcblk0p(18|29)' /proc/cmdline 2>/dev/null; then
-		echo A
-	else
-		echo unknown
+	root=$(sed -n 's/.*root=\([^ ]*\).*/\1/p' /proc/cmdline 2>/dev/null | head -n 1)
+	case "$root" in
+		/dev/mmcblk0p27) echo B; return 0 ;;
+		/dev/mmcblk0p18|/dev/mmcblk0p29) echo A; return 0 ;;
+	esac
+	want=$(printf '%s' "$root" | sed -n 's/^PARTUUID=//p' | tr 'A-Z' 'a-z')
+	if [ -n "$want" ]; then
+		for part in 27 18 29; do
+			got=$(blkid -s PARTUUID -o value "/dev/mmcblk0p$part" 2>/dev/null | tr 'A-Z' 'a-z')
+			if [ -n "$got" ] && [ "$got" = "$want" ]; then
+				[ "$part" = 27 ] && echo B || echo A
+				return 0
+			fi
+		done
 	fi
+	# 兜底：按当前根挂载的块设备判断
+	rootdev=$(awk '$2 == "/" { print $1; exit }' /proc/mounts 2>/dev/null)
+	case "$rootdev" in
+		/dev/mmcblk0p27) echo B ;;
+		/dev/mmcblk0p18|/dev/mmcblk0p29) echo A ;;
+		*) echo unknown ;;
+	esac
 }
 
 emmc_health_info() {
@@ -524,6 +539,21 @@ status_cmd() {
 	echo "inextos_mainline_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
 	echo "imwrt_yes_tag=$(printf '%s\n' "$tags" | sed -n 's/^yes=//p')"
 	echo "imwrt_no_tag=$(printf '%s\n' "$tags" | sed -n 's/^no=//p')"
+}
+
+# 顶部状态栏/侧栏专用的轻量状态：不访问网络，不查询 Release 最新标签
+quick_status_cmd() {
+	st=$(kv state); [ -n "$st" ] || st=idle
+	step=$(kv step); [ -n "$step" ] || step="等待操作"
+	running=0
+	if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then running=1; fi
+	echo "state=$st"
+	echo "step=$step"
+	echo "running=$running"
+	echo "layout=$(detect_layout)"
+	echo "slot_current=$(slot_current)"
+	if slot_check_reason 0 >/dev/null 2>&1; then echo "slot_a_ok=1"; else echo "slot_a_ok=0"; fi
+	if slot_check_reason 1 >/dev/null 2>&1; then echo "slot_b_ok=1"; else echo "slot_b_ok=0"; fi
 }
 
 unmount_partition() {
@@ -1391,6 +1421,7 @@ validate_sys_arg() {
 
 case "$1" in
 	status) status_cmd ;;
+	quick-status) quick_status_cmd ;;
 	refresh-tags) refresh_tags ;;
 	tasks) tasks_cmd ;;
 	log) tail -n 120 "$LOG" 2>/dev/null || true ;;

@@ -154,7 +154,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
 - 安装 iNextOS / IMWrt 前会先尝试备份旧配置并格式化 p28、p29；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
 - 过渡固件启动后由 `S99p29-automount` 检查 p29：已有有效文件系统则自动挂载到 `/mnt/mmcblk0p29`，仍为 raw 时跳过并记录日志，不自动格式化。
-- 内置自研 **Bootdeck** 恢复主题（`package/luci-theme-bootdeck`，不依赖上游主题包）：深色 bootloader 控制台外观，桌面左侧固定导航 + 可滚动菜单 + 固定底部「安装系统 / 重启设备」，移动端抽屉菜单 + 底部快捷栏（概览 / 安装系统 / 网络 / 重启），顶栏实时显示当前启动槽，独立登录页，支持深色 / 浅色 / 跟随系统切换。
+- 内置自研 **Bootdeck** 恢复主题（`package/luci-theme-bootdeck`，不依赖上游主题包，也不集成 Vantage）：深色 bootloader 控制台外观，桌面左侧固定导航 + 可折叠分类菜单（记忆折叠状态，当前页所在分类自动展开）+ 固定底部「安装系统 / 重启设备」，移动端抽屉菜单 + 底部快捷栏（概览 / 安装系统 / 网络 / 重启），顶栏通过轻量 `fwinstaller quick-status` 实时显示当前启动槽（兼容 PARTUUID 根设备），独立登录页，支持深色 / 浅色 / 跟随系统切换。
 - `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12`、6.12 内核，并通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`；Bootdeck 主题随仓库本地构建，不再从上游覆盖；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro.manifest`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`（构建配置未启用 initramfs，不发布 initramfs.itb）。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
 

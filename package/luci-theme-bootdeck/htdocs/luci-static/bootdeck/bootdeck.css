@@ -294,6 +294,29 @@ small { font-size: .88em; }
 	letter-spacing: .12em;
 	text-transform: uppercase;
 }
+.bd-nav-toggle {
+	width: 100%;
+	border: 0;
+	border-radius: 7px;
+	background: transparent;
+	cursor: pointer;
+	text-align: left;
+	padding: 5px 7px 5px 9px;
+	color: #6b91a2;
+	font-family: var(--bd-mono);
+	font-size: 10px;
+	font-weight: 600;
+	letter-spacing: .12em;
+	text-transform: uppercase;
+	transition: background .15s ease, color .15s ease;
+}
+.bd-nav-toggle:hover { color: #a8ccd9; background: rgba(255, 255, 255, .04); }
+.bd-nav-toggle:focus-visible { outline: 2px solid var(--bd-accent); outline-offset: 1px; }
+.bd-nav-label-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-nav-chevron { flex: 0 0 auto; display: inline-flex; margin-left: auto; opacity: .65; transition: transform .15s ease; }
+.bd-nav-chevron svg { width: 14px; height: 14px; }
+.bd-nav-group.is-collapsed .bd-nav-chevron { transform: rotate(-90deg); }
+.bd-nav-group.is-collapsed .bd-nav-list { display: none; }
 .bd-nav-link {
 	position: relative;
 	display: flex;
