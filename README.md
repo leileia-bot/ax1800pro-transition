@@ -2,6 +2,8 @@
 
 京东云亚瑟 AX1800 Pro（RE-SS-01，IPQ6000 / IPQ6018 平台）的维护与刷机总入口仓库：集中负责 **双启动 U-Boot**、**过渡固件**、**GPT 分区模板与工具**；其余固件仓库只负责编译和发布固件资产。
 
+双启动 U-Boot 支持 **复位键 + LED 恢复入口**（不读秒、不永久改 `BOOTCONFIG`）：按住复位键上电，蓝灯慢闪时松手 = 本次临时尝试槽 B 过渡固件（p17+p27）；继续按住到红灯常亮 = 无条件进入 Web failsafe；过渡固件卡死时同样按住到红灯常亮即可回到 U-Boot。
+
 ## 仓库分工
 
 | 仓库 | 职责 |
@@ -16,7 +18,7 @@
 
 | 工作流 | 文件 | 触发方式 | 发布家族 | 说明 |
 | --- | --- | --- | --- | --- |
-| `build-uboot` | `.github/workflows/build-uboot.yml` | 手动 / `uboot/**` 变更 | `uboot-ax1800pro-dualboot-*` | 构建双启动 U-Boot |
+| `build-uboot` | `.github/workflows/build-uboot.yml` | 手动 / `uboot/**` 变更 | `uboot-ax1800pro-dualboot-*` | 构建双启动 U-Boot（含复位键 LED 恢复入口） |
 | `build-gpt` | `.github/workflows/build-gpt.yml` | 手动 / `repartition/gpt/**`、`package/fwgpt/**` 变更 | `gpt-ax1800pro-*` | 校验 GPT 模板、编译 `fwgpt`、发布 GPT 模板与工具 |
 | `build-transition` | `.github/workflows/build.yml` | **每月 1 日北京时间 08:00** / 手动 / 非忽略改动 | `transition-ax1800pro-*` | 只构建过渡固件；内嵌当前仓库的 GPT 模板与 `fwgpt` 源码 |
 
