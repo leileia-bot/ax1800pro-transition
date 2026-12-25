@@ -23,7 +23,7 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 - 刷写目标槽用途：**槽 A（p16+p18）给普通固件 / IMWrt；槽 B（p17+p27）只给过渡固件**。普通固件请选槽 A；目前槽 B 仅拒绝 JDCloud 官方多分区固件（`FW_TYPE_JDCLOUD`），普通 FIT/Sysupgrade 固件误选槽 B 仍会写入 p17+p27 并覆盖过渡固件，页面已加说明提示。
 - 上传 GPT 时自动按本机 eMMC 实际容量适配过渡 GPT 模板：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA（N-34），同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
 - 首页（sysinfo）也显示当前槽与切换按钮。
-- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 533KiB（640KiB 槽）。
+- 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本仅约 1.7KiB（gzip），U-Boot 未填充体积约 503KiB（640KiB 槽）。
 
 ## 启动链核对与兜底
 
