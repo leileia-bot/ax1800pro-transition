@@ -1,3 +1,16 @@
+diff --git a/u-boot-2016/arch/arm/include/asm/arch-qca-common/qca_common.h b/u-boot-2016/arch/arm/include/asm/arch-qca-common/qca_common.h
+--- a/u-boot-2016/arch/arm/include/asm/arch-qca-common/qca_common.h
++++ b/u-boot-2016/arch/arm/include/asm/arch-qca-common/qca_common.h
+@@ -155,7 +155,8 @@
+ #define SPI_DEFAULT_ADDR_LEN	3
+ #define SPI_MAX_ADDR_LEN	4
+ 
+-#define MAX_BOOT_ARGS_SIZE 	64
++/* root=PARTUUID=<36 chars> gpt rootfsname=rootfs_1 is 74 bytes */
++#define MAX_BOOT_ARGS_SIZE 	256
+ 
+ #ifdef CONFIG_LIST_OF_CONFIG_NAMES_SUPPORT
+ struct config_list {
 diff --git a/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c b/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
 index 37c41468..ffc36925 100644
 --- a/u-boot-2016/arch/arm/cpu/armv7/qca/common/smem.c
