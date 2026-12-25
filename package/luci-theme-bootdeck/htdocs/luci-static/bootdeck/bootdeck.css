@@ -612,6 +612,10 @@ html[data-bd-mode="light"] .bd-theme-toggle .bd-ico-moon { display: block; }
 /* LuCI widget overrides                                               */
 /* ------------------------------------------------------------------ */
 
+/* Bootdeck loads after base.css and redefines .cbi-value/.table .tr with
+   display:flex. Keep LuCI's dependency hiding authoritative. */
+.hidden, [hidden] { display: none !important; }
+
 .cbi-map { max-width: none; }
 
 .cbi-section, .cbi-section-node {
