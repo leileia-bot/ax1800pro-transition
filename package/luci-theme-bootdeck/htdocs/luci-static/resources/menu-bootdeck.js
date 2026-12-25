@@ -122,8 +122,35 @@ function renderNav(tree) {
 	var cats = ui.menu.getChildren(mode);
 	var base = mode.name;
 	var expandedList = loadExpanded();
+	var homeNode = null, logoutNode = null, mainCats = [];
 
 	cats.forEach(function (cat) {
+		var cTitle = titleOf(cat) || cat.name;
+		var children = ui.menu.getChildren(cat);
+		if (!children.length && cat.name === 'home') { homeNode = cat; return; }
+		if (!children.length && (cat.name === 'logout' || /退出|logout/i.test(cTitle))) { logoutNode = cat; return; }
+		mainCats.push(cat);
+	});
+
+	/* 主页卡片固定显示在槽 B 卡片上方，点击进入 admin/home */
+	var homeCard = document.getElementById('bd-home-card');
+	if (homeCard) {
+		if (homeNode) {
+			homeCard.href = L.url(base, homeNode.name);
+			homeCard.hidden = false;
+		}
+		homeCard.classList.toggle('is-active', isActivePath(homeNode ? homeNode.name : 'home'));
+	}
+
+	/* 退出卡片：从菜单树中的 logout 叶子取地址，没有则使用标准 admin/logout */
+	var logoutCard = document.getElementById('bd-logout-card');
+	if (logoutCard && logoutNode)
+		logoutCard.href = L.url(base, logoutNode.name);
+
+	/* 剩余分类统一放进一张导航卡片（状态 / 系统 / 服务 / 网络） */
+	var navCard = E('div', { 'class': 'bd-nav-card' });
+	if (!mainCats.length) navCard.appendChild(E('div', { 'class': 'bd-nav-label' }, [ '无可用菜单' ]));
+	mainCats.forEach(function (cat) {
 		var catTitle = titleOf(cat) || cat.name;
 		var children = ui.menu.getChildren(cat);
 		var group = E('div', { 'class': 'bd-nav-group' });
@@ -132,12 +159,13 @@ function renderNav(tree) {
 			appendLink(group, catTitle, L.url(base, cat.name), iconFor(cat.name), isActivePath(cat.name));
 		} else {
 			var hasActive = children.some(function (child) { return isActivePath(cat.name, child.name); });
-			/* 首次进入默认全部折叠；仅保留用户手动展开过的分类 */
-			var collapsed = expandedList.indexOf(cat.name) < 0;
 			if (hasActive) {
+				group.classList.add('is-active');
 				var catEl = document.getElementById('bd-crumb-cat');
 				if (catEl) catEl.textContent = catTitle;
 			}
+			/* 首次进入默认全部折叠；仅保留用户手动展开过的分类 */
+			var collapsed = expandedList.indexOf(cat.name) < 0;
 			var toggle = E('button', {
 				'type': 'button',
 				'class': 'bd-nav-label bd-nav-toggle',
@@ -170,8 +198,9 @@ function renderNav(tree) {
 			});
 			group.appendChild(list);
 		}
-		nav.appendChild(group);
+		navCard.appendChild(group);
 	});
+	nav.appendChild(navCard);
 }
 
 function renderTabMenu(node, url, level) {
@@ -235,7 +264,10 @@ function updateSlotUI(st) {
 	var state = busy ? 'running' : (st.state === 'failed' ? 'failed' : 'ok');
 	var slotText = slot === 'B' ? '槽 B · 过渡固件' : (slot === 'A' ? '槽 A · 目标系统' : '当前槽未知');
 	var layoutOk = st.layout === 'legacy';
-	var small = (layoutOk ? 'GPT 兼容布局' : 'GPT 未初始化') + (busy ? ' · 执行中' : (st.state === 'failed' ? ' · 上次失败' : ' · 空闲'));
+	var stateText = busy ? '执行中' : (st.state === 'failed' ? '上次失败' : '空闲');
+	var small = (layoutOk ? 'GPT 兼容布局' : 'GPT 未初始化') + ' · ' + stateText;
+	var cardSub = (slot === 'B' ? '槽 B · 过渡固件' : (slot === 'A' ? '槽 A · 目标系统' : '槽位未知')) +
+		(busy ? ' · 执行中' : (st.state === 'failed' ? ' · 上次失败' : ' · 空闲'));
 
 	var chip = document.getElementById('bd-slot-chip');
 	if (chip) {
@@ -247,10 +279,11 @@ function updateSlotUI(st) {
 	var card = document.getElementById('bd-slot-card');
 	if (card) {
 		card.setAttribute('data-state', state);
+		card.setAttribute('title', '打开固件安装器 · ' + slotText + ' · ' + small);
 		var b = card.querySelector('[data-slot-title]');
 		var s = card.querySelector('[data-slot-sub]');
-		if (b) b.textContent = slotText;
-		if (s) s.textContent = small;
+		if (b) b.textContent = '固件安装器';
+		if (s) s.textContent = cardSub;
 	}
 	document.documentElement.setAttribute('data-bd-slot', slot);
 }

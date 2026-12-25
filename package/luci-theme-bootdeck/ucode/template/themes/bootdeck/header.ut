@@ -78,21 +78,37 @@
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
 			</button>
 		</div>
+		<a class="bd-slot-card bd-home-card" id="bd-home-card" href="{{ dispatcher.build_url('admin/home') }}" title="打开主页">
+			<span class="bd-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/></svg></span>
+			<span class="bd-slot-card-copy">
+				<b>主页</b>
+				<small>系统状态与分区总览</small>
+			</span>
+			<svg class="bd-slot-card-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+		</a>
 		<a class="bd-slot-card" id="bd-slot-card" href="{{ dispatcher.build_url('admin/services/fwinstaller') }}" data-state="ok" title="打开固件安装器">
 			<span class="bd-slot-dot" aria-hidden="true"></span>
 			<span class="bd-slot-card-copy">
-				<b data-slot-title>读取启动槽…</b>
-				<small data-slot-sub>fwinstaller status</small>
+				<b data-slot-title>固件安装器</b>
+				<small data-slot-sub>读取启动槽…</small>
 			</span>
 			<svg class="bd-slot-card-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
 		</a>
 		<nav class="bd-nav" id="bd-nav" aria-label="菜单"></nav>
+		<a class="bd-slot-card bd-logout-card" id="bd-logout-card" href="{{ dispatcher.build_url('admin/logout') }}" title="退出登录">
+			<span class="bd-card-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M10 8l-4 4 4 4M6 12h10"/></svg></span>
+			<span class="bd-slot-card-copy">
+				<b>退出</b>
+				<small>退出登录 · 注销当前会话</small>
+			</span>
+			<svg class="bd-slot-card-arrow" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+		</a>
 		<div class="bd-rail-foot">
 			<a class="bd-rail-action primary" href="{{ dispatcher.build_url('admin/services/fwinstaller') }}">
 				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16"/></svg>
 				安装系统
 			</a>
-			<a class="bd-rail-action" href="{{ dispatcher.build_url('admin/services/reboot') }}">
+			<a class="bd-rail-action" href="{{ dispatcher.build_url('admin/system/reboot') }}">
 				<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8a8.5 8.5 0 1 1-1 7M4 3v6h6"/></svg>
 				重启设备
 			</a>

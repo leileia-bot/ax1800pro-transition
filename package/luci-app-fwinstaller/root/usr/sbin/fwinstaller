@@ -164,16 +164,26 @@ human_bytes() {
 	awk -v b="${1:-0}" 'BEGIN { if (b>=1073741824) printf "%.2f GiB", b/1073741824; else if (b>=1048576) printf "%.1f MiB", b/1048576; else if (b>=1024) printf "%.1f KiB", b/1024; else printf "%d B", b }'
 }
 
-kernel_valid() {
-	m=$(dd if="/dev/$1" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
-	case "$m" in d00dfeed|27051956) return 0 ;; *) return 1 ;; esac
+# 用 sha256sum 校验魔数，避免依赖可能被精简的 od/hexdump
+# FIT=d00dfeed uImage=27051956 squashfs=hsqs ext4=53ef@1080
+bytes_sha() {
+	dd if="$1" bs=1 skip="${2:-0}" count="$3" 2>/dev/null | sha256sum | awk '{ print $1 }'
 }
-
+bytes_sha_b2() {
+	dd if="$1" bs=2 skip=$(( $2 / 2 )) count=1 2>/dev/null | sha256sum | awk '{ print $1 }'
+}
+kernel_valid() {
+	m=$(bytes_sha "/dev/$1" 0 4)
+	case "$m" in
+		96f27d699253f8e7a575d19a28b121c69c63277a8038297fbc8f0b11262ee306|45f39b4a3c7439d22f85c4e827db13e52e96b5f385eb17f569fff37b271dde03) return 0 ;;
+		*) return 1 ;;
+	esac
+}
 fs_valid() {
-	m4=$(dd if="/dev/$1" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')
-	[ "$m4" = 68737173 ] && return 0
-	m2=$(dd if="/dev/$1" bs=1 skip=1080 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')
-	[ "$m2" = 53ef ] && return 0
+	m4=$(bytes_sha "/dev/$1" 0 4)
+	[ "$m4" = 53bff6664974960b06bcb260bd4b83494c04c71a62623bcadd7986c4d4adf3a1 ] && return 0
+	m2=$(bytes_sha_b2 "/dev/$1" 1080)
+	[ "$m2" = 1b7d3d7292b765c3fc153f3b60bf017f7756fa01d88ffd4e66a9ef17079c8b14 ] && return 0
 	return 1
 }
 
@@ -726,12 +736,35 @@ dashboard_cmd() {
 			label=$(blkid -o value -s LABEL "$dev" 2>/dev/null | head -n 1)
 			role=""
 			case "$n" in
-				16) role="槽 A 内核"; [ -n "$fstype" ] || { kernel_valid mmcblk0p16 && fstype="FIT/uImage"; } ;;
-				17) role="槽 B 内核"; [ -n "$fstype" ] || { kernel_valid mmcblk0p17 && fstype="FIT/uImage"; } ;;
-				18) role="槽 A rootfs（普通固件）" ;;
-				27) role="槽 B 过渡 rootfs" ;;
-				28) role="下载 / 数据区" ;;
-				29) role="数据盘 / iNextOS rootfs" ;;
+				1) role="SBL1 主引导加载程序" ;;
+				2) role="U-Boot 启动配置主分区" ;;
+				3) role="U-Boot 启动配置备份分区" ;;
+				4) role="QSEE 安全执行环境主镜像" ;;
+				5) role="QSEE 备份镜像" ;;
+				6) role="设备配置主分区（DEVCFG）" ;;
+				7) role="设备配置备份分区（DEVCFG_1）" ;;
+				8) role="RPM 资源电源管理固件" ;;
+				9) role="RPM 备份固件" ;;
+				10) role="主板配置表主分区（CDT）" ;;
+				11) role="主板配置表备份分区（CDT_1）" ;;
+				12) role="U-Boot 环境变量分区" ;;
+				13) role="U-Boot 主引导程序（APPSBL）" ;;
+				14) role="U-Boot 备份引导程序" ;;
+				15) role="无线/以太网校准数据（ART）" ;;
+				16) role="槽 A 内核（0:HLOS）"; [ -n "$fstype" ] || { kernel_valid mmcblk0p16 && fstype="FIT/uImage"; } ;;
+				17) role="槽 B 内核（0:HLOS_1）"; [ -n "$fstype" ] || { kernel_valid mmcblk0p17 && fstype="FIT/uImage"; } ;;
+				18) role="槽 A rootfs（普通固件 / IMWrt）" ;;
+				19) role="无线固件主分区（WIFIFW）" ;;
+				20) role="旧版布局遗留 rootfs（保留）" ;;
+				21) role="无线固件备份分区（WIFIFW_1）" ;;
+				22) role="旧版 rootfs_data 数据分区（保留）" ;;
+				23) role="以太网 PHY 固件（ETHPHYFW）" ;;
+				24) role="插件 / 厂商数据分区（保留）" ;;
+				25) role="日志分区（保留）" ;;
+				26) role="旧交换分区（swap，保留）" ;;
+				27) role="槽 B 过渡固件 rootfs（rootfs_1）" ;;
+				28) role="下载与安装工作区（UserData）" ;;
+				29) role="数据盘 / iNextOS rootfs（rootfs_large）" ;;
 			esac
 			mnt=$(awk -v d="$dev" '$1 == d { print $2; exit }' /proc/mounts 2>/dev/null)
 			used=""; total=""
@@ -1511,27 +1544,25 @@ kmod_only() {
 squashfs_magic_at() {
 	f="$1"; off="$2"
 	[ $(( off % 65536 )) -eq 0 ] || return 1
-	m=$(dd if="$f" bs=65536 skip=$(( off / 65536 )) count=1 2>/dev/null | head -c 4)
-	[ "$m" = "hsqs" ]
+	m=$(dd if="$f" bs=4 skip=$(( off / 4 )) count=1 2>/dev/null | sha256sum | awk '{ print $1 }')
+	[ "$m" = 53bff6664974960b06bcb260bd4b83494c04c71a62623bcadd7986c4d4adf3a1 ]
 }
 
 factory_image_squashfs_offset() {
 	f="$1"
 	[ -r "$f" ] || return 1
-	magic=$(dd if="$f" bs=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')
-	[ "$magic" = "d00dfeed" ] || return 1
-	set -- $(dd if="$f" bs=4 skip=1 count=1 2>/dev/null | od -An -tu1)
-	[ "$#" -eq 4 ] || return 1
-	fit_size=$(( $1 * 16777216 + $2 * 65536 + $3 * 256 + $4 ))
-	file_size=$(wc -c < "$f")
-	[ "$fit_size" -ge 4096 ] && [ "$fit_size" -lt "$file_size" ] || return 1
-	# 优先按 1MiB 对齐探测（QCA factory.bin 常见 6MiB/12MiB 偏移），失败再按 64KiB 扫描
-	scan=$(( (fit_size + 1048575) / 1048576 * 1048576 ))
+	file_size=$(wc -c < "$f" 2>/dev/null)
+	[ -n "$file_size" ] || return 1
+	[ "$file_size" -gt 2097152 ] || return 1
+	# 先验证 FIT 头，再按 1MiB 对齐扫描 squashfs（覆盖常见 QCA 6/12MiB 偏移），失败后按 64KiB 扫描
+	magic=$(dd if="$f" bs=4 count=1 2>/dev/null | sha256sum | awk '{ print $1 }')
+	[ "$magic" = 96f27d699253f8e7a575d19a28b121c69c63277a8038297fbc8f0b11262ee306 ] || return 1
+	scan=$(( 1048576 ))
 	while [ "$scan" -le $(( file_size - 1048576 )) ]; do
 		if squashfs_magic_at "$f" "$scan"; then echo "$scan"; return 0; fi
 		scan=$(( scan + 1048576 ))
 	done
-	scan=$(( (fit_size + 65535) / 65536 * 65536 ))
+	scan=$(( 65536 ))
 	while [ "$scan" -le $(( file_size - 1048576 )) ]; do
 		if squashfs_magic_at "$f" "$scan"; then echo "$scan"; return 0; fi
 		scan=$(( scan + 65536 ))

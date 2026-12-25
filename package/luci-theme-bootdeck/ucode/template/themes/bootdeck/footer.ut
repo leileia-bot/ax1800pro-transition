@@ -35,7 +35,7 @@
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/></svg>
 			网络
 		</a>
-		<a href="{{ dispatcher.build_url('admin/services/reboot') }}" data-match="/admin/services/reboot">
+		<a href="{{ dispatcher.build_url('admin/system/reboot') }}" data-match="/admin/system/reboot">
 			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8a8.5 8.5 0 1 1-1 7M4 3v6h6"/></svg>
 			重启
 		</a>

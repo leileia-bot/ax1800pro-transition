@@ -161,23 +161,10 @@ jobs:
           test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin
           cmp -s ../repartition/gpt/inextos/gpt.bin package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin || { echo "ERROR: fwinstaller GPT 模板与 repartition/gpt 不一致"; exit 1; }
           test -f package/fwgpt/Makefile && test -f package/fwgpt/src/fwgpt.c
-          # 把 LuCI 内置「重启」从「系统」菜单挪到「服务」菜单（固件安装器已在本地包中直接放到 services）
+          # 保留 LuCI 内置「重启」在「系统」菜单，不再挪到服务
           MENU_SYS=feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json
           [ -f "$MENU_SYS" ] || { echo "ERROR: 找不到 LuCI 系统菜单定义: $MENU_SYS"; exit 1; }
-          python3 - "$MENU_SYS" <<'PY'
-          import sys
-          p = sys.argv[1]
-          s = open(p, encoding='utf-8').read()
-          old = '"admin/system/reboot"'
-          new = '"admin/services/reboot"'
-          if s.count(old) != 1:
-              raise SystemExit(f'ERROR: {p} 中 admin/system/reboot 出现 {s.count(old)} 次，预期 1 次')
-          s2 = s.replace(old, new)
-          if s2.count(new) != 1 or old in s2:
-              raise SystemExit(f'ERROR: {p} 改写重启菜单失败')
-          open(p, 'w', encoding='utf-8').write(s2)
-          print(f'moved LuCI reboot menu: {old} -> {new}')
-          PY
+          grep -q '"admin/system/reboot"' "$MENU_SYS" || { echo "ERROR: LuCI 系统菜单缺少重启入口"; exit 1; }
           MENU_FW_SRC=package/luci-app-fwinstaller/root/usr/share/luci/menu.d/luci-app-fwinstaller.json
           grep -q '"admin/services/fwinstaller"' "$MENU_FW_SRC" || { echo "ERROR: 固件安装器菜单未放到 services"; exit 1; }
           ! grep -q '"admin/system/fwinstaller"' "$MENU_FW_SRC" || { echo "ERROR: 固件安装器菜单仍在 system"; exit 1; }
@@ -384,12 +371,12 @@ jobs:
           MENU_FW=$(find build_dir -path '*/usr/share/luci/menu.d/luci-app-fwinstaller.json' | head -1)
           [ -n "$MENU_MOD" ] && [ -f "$MENU_MOD" ] || { echo "ERROR: 找不到打包后的 luci-mod-system 菜单"; exit 1; }
           [ -n "$MENU_FW" ] && [ -f "$MENU_FW" ] || { echo "ERROR: 找不到打包后的 luci-app-fwinstaller 菜单"; exit 1; }
-          grep -q '"admin/services/reboot"' "$MENU_MOD" || { echo "ERROR: 重启菜单未落到 services"; exit 1; }
-          ! grep -q '"admin/system/reboot"' "$MENU_MOD" || { echo "ERROR: 系统菜单仍有重启入口"; exit 1; }
+          grep -q '"admin/system/reboot"' "$MENU_MOD" || { echo "ERROR: 重启菜单未保留在系统菜单"; exit 1; }
+          ! grep -q '"admin/services/reboot"' "$MENU_MOD" || { echo "ERROR: 服务菜单不应包含重启入口"; exit 1; }
           grep -q '"admin/services/fwinstaller"' "$MENU_FW" || { echo "ERROR: 固件安装器菜单未落到 services"; exit 1; }
           ! grep -q '"admin/system/fwinstaller"' "$MENU_FW" || { echo "ERROR: 系统菜单仍有固件安装器入口"; exit 1; }
           grep -q '"admin/home"' "$MENU_FW" || { echo "ERROR: rootfs 缺少 Bootdeck 主页菜单"; exit 1; }
-          echo "OK: 重启与固件安装器已移至服务菜单"
+          echo "OK: 重启保留在系统菜单，固件安装器位于服务菜单"
 
           # 进度条功能终检：后台任务流与前端渲染文件都已进 rootfs
           FW_BIN_R=$(find build_dir -path '*/usr/sbin/fwinstaller' | head -1)
@@ -420,6 +407,8 @@ jobs:
           grep -q 'rcf-deck' "$THEME_CSS_R" || { echo "ERROR: Bootdeck CSS 缺少安装器 deck 样式"; exit 1; }
           grep -q 'bdh-home' "$THEME_CSS_R" || { echo "ERROR: Bootdeck CSS 缺少主页 dashboard 样式"; exit 1; }
           grep -q 'bd.nav.expanded' "$THEME_JS_R" || { echo "ERROR: Bootdeck 侧栏不是默认折叠版本"; exit 1; }
+          grep -q 'bd-home-card' "$THEME_HDR_R" && grep -q 'bd-logout-card' "$THEME_HDR_R" || { echo "ERROR: Bootdeck 侧栏缺少主页/退出卡片"; exit 1; }
+          grep -q 'bd-nav-card' "$THEME_CSS_R" || { echo "ERROR: Bootdeck CSS 缺少分组导航卡片样式"; exit 1; }
           grep -q 'bd-rail' "$THEME_HDR_R" && grep -q 'bd-login-shell' "$THEME_SYS_R" || { echo "ERROR: Bootdeck 模板结构异常"; exit 1; }
           grep -q 'bootdeck' "$THEME_DEF_R" || { echo "ERROR: Bootdeck 默认主题脚本异常"; exit 1; }
           ! grep -q 'luci-theme-vantage' "$MANIFEST" || { echo "ERROR: manifest 仍包含 Vantage"; exit 1; }
