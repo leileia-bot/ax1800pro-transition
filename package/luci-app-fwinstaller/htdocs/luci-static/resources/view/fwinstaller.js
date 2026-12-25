@@ -60,11 +60,19 @@ function parseKV(text) {
 	return out;
 }
 function loadStatus() {
-	return fs.exec('/usr/sbin/fwinstaller', [ 'status' ]).then(function(r) {
-		return parseKV(r.stdout || '');
-	}).catch(function() {
-		return { state: 'failed', step: '无法读取后台状态', running: '0', layout: 'unknown' };
-	});
+	var tries = 0;
+	function run() {
+		return fs.exec('/usr/sbin/fwinstaller', [ 'status' ]).then(function(r) {
+			return parseKV(r.stdout || '');
+		}).catch(function() {
+			if (tries++ < 1) {
+				return new Promise(function(resolve) { setTimeout(resolve, 600); }).then(run);
+			}
+			/* 中性降级：不能把状态读取超时误报成“安装任务失败” */
+			return { state: 'idle', step: '后台状态读取超时，请点击刷新重试', running: '0', layout: 'unknown', load_error: '1' };
+		});
+	}
+	return run();
 }
 function loadTasks() {
 	return fs.exec('/usr/sbin/fwinstaller', [ 'tasks' ]).then(function(r) {
@@ -1177,6 +1185,8 @@ return view.extend({
 		}
 
 		/* ------------------------------------------------------------ initial load */
+			var spin = document.querySelector('#view .spinning');
+		if (spin) spin.textContent = '正在读取固件安装器…';
 		return Promise.all([ loadStatus(), loadTasks(), loadLog() ]).then(function(res) {
 			lastStatus = res[0];
 			lastTasks = res[1];

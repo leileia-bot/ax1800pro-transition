@@ -516,6 +516,18 @@ refresh_tags() {
 	echo "Release 标签缓存已清空，正在重新拉取"
 }
 
+# 仅读取本地标签缓存，不发起网络请求（供 status 等实时轮询使用）
+cached_tag() {
+	repo="$1"
+	cache="$TAGDIR/$(echo "$repo" | tr '/' '_').tag"
+	if cached=$(cache_get "$cache"); then printf '%s\n' "$cached"; fi
+}
+
+cached_imwrt_tags() {
+	cache="$TAGDIR/imwrt.tags"
+	if cached=$(cache_get "$cache"); then printf '%s\n' "$cached"; fi
+}
+
 status_cmd() {
 	st=$(kv state); [ -n "$st" ] || st=idle
 	step=$(kv step); [ -n "$step" ] || step="等待操作"
@@ -524,7 +536,7 @@ status_cmd() {
 	layout=$(detect_layout)
 	n="$(disk_sectors)"
 	ps29="$(p29_size)"
-	tags="$(latest_imwrt_tags)"
+	tags="$(cached_imwrt_tags)"
 	echo "state=$st"
 	echo "step=$step"
 	echo "running=$running"
@@ -546,7 +558,7 @@ status_cmd() {
 	else
 		echo "inextos_supported=0"
 	fi
-	echo "inextos_mainline_tag=$(latest_tag leileia-bot/ax1800pro-iNextOS)"
+	echo "inextos_mainline_tag=$(cached_tag leileia-bot/ax1800pro-iNextOS)"
 	echo "imwrt_yes_tag=$(printf '%s\n' "$tags" | sed -n 's/^yes=//p')"
 	echo "imwrt_no_tag=$(printf '%s\n' "$tags" | sed -n 's/^no=//p')"
 }

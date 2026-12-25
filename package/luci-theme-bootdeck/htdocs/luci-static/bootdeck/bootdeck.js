@@ -89,10 +89,31 @@
 		if (!matched && links.length && /(^|\/)cgi-bin\/luci\/?(admin)?\/?$/.test(path)) links[0].classList.add('active');
 	}
 
+	function rewriteLoading(rootNode) {
+		if (!rootNode || !rootNode.querySelectorAll) return;
+		var isFw = /fwinstaller/.test((window.location && (window.location.pathname + window.location.hash)) || '');
+		var nodes = rootNode.querySelectorAll ? rootNode.querySelectorAll(rootNode.id === 'view' ? '.spinning' : '#view .spinning') : [];
+		Array.prototype.forEach.call(nodes, function (el) {
+			var txt = (el.textContent || '').trim();
+			if (/加载视图|Loading view/i.test(txt)) {
+				el.textContent = isFw ? '正在读取固件安装器…' : '正在读取页面内容…';
+			}
+		});
+	}
+
+	function bindLoadingText() {
+		rewriteLoading(document);
+		if (!window.MutationObserver) return;
+		var view = document.getElementById('view') || document.body;
+		if (!view) return;
+		new MutationObserver(function () { rewriteLoading(view); }).observe(view, { childList: true, subtree: true, characterData: true });
+	}
+
 	function start() {
 		bindTheme();
 		bindDrawer();
 		bindBottomNav();
+		bindLoadingText();
 	}
 
 	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

@@ -288,10 +288,38 @@ function updateSlotUI(st) {
 	document.documentElement.setAttribute('data-bd-slot', slot);
 }
 
-function refreshSlot() {
+var slotRetryTimer = null;
+
+function markSlotUnavailable() {
+	var chip = document.getElementById('bd-slot-chip');
+	if (chip) {
+		chip.hidden = false;
+		chip.setAttribute('data-slot', 'unknown');
+		chip.textContent = '槽位未知';
+		chip.setAttribute('title', '槽位状态读取失败（点击打开固件安装器）');
+	}
+	var card = document.getElementById('bd-slot-card');
+	if (card) {
+		card.setAttribute('data-state', 'unknown');
+		card.setAttribute('title', '打开固件安装器 · 槽位状态读取失败');
+		var b = card.querySelector('[data-slot-title]');
+		var s = card.querySelector('[data-slot-sub]');
+		if (b) b.textContent = '固件安装器';
+		if (s) s.textContent = '槽位状态读取失败 · 点此打开';
+	}
+}
+
+function refreshSlot(retry) {
 	fs.exec('/usr/sbin/fwinstaller', [ 'quick-status' ]).then(function (r) {
+		if (slotRetryTimer) { clearTimeout(slotRetryTimer); slotRetryTimer = null; }
 		updateSlotUI(parseStatus(r.stdout || ''));
-	}).catch(function () { /* keep conservative defaults */ });
+	}).catch(function () {
+		if (retry !== false && !slotRetryTimer) {
+			slotRetryTimer = setTimeout(function () { slotRetryTimer = null; refreshSlot(false); }, 1200);
+			return;
+		}
+		markSlotUnavailable();
+	});
 }
 
 return baseclass.extend({
@@ -303,7 +331,7 @@ return baseclass.extend({
 			var nav = document.getElementById('bd-nav');
 			if (nav) nav.textContent = '';
 		});
-		refreshSlot();
+		refreshSlot(true);
 		/* cheap: one status probe on load, then refresh when the tab returns */
 		document.addEventListener('visibilitychange', function () {
 			if (!document.hidden) refreshSlot();
