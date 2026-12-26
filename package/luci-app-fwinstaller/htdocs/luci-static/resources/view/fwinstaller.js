@@ -176,13 +176,13 @@ return view.extend({
 		var slotAEl, slotBEl;
 		var btnBootA, btnBootB, btnPinA, btnPinB, btnReboot;
 		var emptyEl, resultEl, taskListEl, preflightEl, logEl, logDetails, progressStatusEl;
-		var historyEl, backupsEl, btnReloadHist, btnRestoreInx, btnRestoreImwrt;
+		var historyEl, backupsEl, btnReloadHist, btnRestoreInx, btnRestoreFnos, btnRestoreImwrt;
 		var mirrorInput, btnSaveMirror;
 		var openwrtFile, openwrtFileHint, btnOpenwrtUpload, openwrtUrl, btnOpenwrtUrl;
-		var btnInxMainlineFw, btnImwrtYesFw, btnImwrtNoFw;
+		var btnInxMainlineFw, btnFnosMainlineFw, btnImwrtYesFw, btnImwrtNoFw;
 		var dock, dockIcon, dockTitle, dockPct, dockStep, dockBar, dockFill, dockViewBtn, dockCloseBtn;
 		var tabsEl, tabButtons = [], tabPanels = [];
-		var tagInfoInx, tagInfoYes, tagInfoNo;
+		var tagInfoInx, tagInfoFnos, tagInfoYes, tagInfoNo;
 		var tagFetching = false;
 
 		/* ------------------------------------------------------------ state */
@@ -426,6 +426,7 @@ return view.extend({
 
 			/* Git 当前固件与构建时间 */
 			setGitInfo(tagInfoInx, st.inextos_mainline_tag || '', st.inextos_tag_state || '');
+			setGitInfo(tagInfoFnos, st.fnos_mainline_tag || '', st.fnos_tag_state || '');
 			setGitInfo(tagInfoYes, st.imwrt_yes_tag || '', st.imwrt_yes_tag_state || '');
 			setGitInfo(tagInfoNo, st.imwrt_no_tag || '', st.imwrt_no_tag_state || '');
 
@@ -438,6 +439,7 @@ return view.extend({
 			if (btnRefreshTags) btnRefreshTags.disabled = busy;
 			if (btnGpt) btnGpt.disabled = busy;
 			if (btnInxMainlineFw) btnInxMainlineFw.disabled = installDisabled;
+			if (btnFnosMainlineFw) btnFnosMainlineFw.disabled = installDisabled;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = installDisabled;
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = installDisabled;
 			if (btnOpenwrtUpload) btnOpenwrtUpload.disabled = installDisabled;
@@ -449,6 +451,7 @@ return view.extend({
 			if (btnPinB) btnPinB.disabled = busy || !slotOk.b;
 			if (btnReboot) btnReboot.disabled = busy;
 			if (btnRestoreInx) btnRestoreInx.disabled = installDisabled;
+			if (btnRestoreFnos) btnRestoreFnos.disabled = installDisabled;
 			if (btnRestoreImwrt) btnRestoreImwrt.disabled = installDisabled;
 			if (btnSaveMirror) btnSaveMirror.disabled = busy;
 		}
@@ -710,6 +713,7 @@ return view.extend({
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
 			if (sys === 'imwrt-no') return 'IMWrt WiFi-NO';
 			if (sys === 'inextos-mainline' || sys.indexOf('inextos') === 0) return 'iNextOS 主线测试版';
+			if (sys === 'fnos-mainline' || sys.indexOf('fnos') === 0) return 'fnOS 主线测试版（半成品）';
 			return sys;
 		}
 		function startFw(sys) {
@@ -733,6 +737,9 @@ return view.extend({
 				if (sys.indexOf('imwrt-') === 0) {
 					title = '刷入 ' + name + '？';
 					msg = '版本：最新 Release\n\n将先尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
+				} else if (sys.indexOf('fnos') === 0) {
+					title = '刷入 ' + name + '？';
+					msg = '版本：最新 Release（半成品实验性移植，仅用于测试）\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 fnOS 内核与 rootfs 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。首版未启用 fnOS WiFi AP，异常请回退槽 B。刷写期间请勿断电。';
 				} else {
 					title = '刷入 ' + name + '？';
 					msg = '版本：最新 Release\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
@@ -848,7 +855,7 @@ return view.extend({
 		}
 		function slotFullLabel(slot) {
 			return slot === 0
-				? '槽 A（p16 内核 + p18 rootfs / iNextOS 使用 p29）'
+				? '槽 A（p16 内核 + p18 rootfs / iNextOS、fnOS 使用 p29）'
 				: '槽 B（p17 内核 + p27 rootfs_1 过渡固件）';
 		}
 		function rebootNow() {
@@ -875,7 +882,7 @@ return view.extend({
 			}, false);
 		}
 		function restoreConfig(mode) {
-			var label = mode === 'inextos' ? 'iNextOS /etc 配置' : 'IMWrt /etc/config 配置';
+			var label = mode === 'inextos' ? 'iNextOS /etc 配置' : (mode === 'fnos' ? 'fnOS /etc 配置' : 'IMWrt /etc/config 配置');
 			runAction([ 'restore-config', mode ], {
 				title: '恢复 ' + label + '？',
 				confirmLabel: '恢复配置',
@@ -1097,6 +1104,23 @@ return view.extend({
 				extra: [ inxPartial ]
 			});
 
+			var fnosControls = versionControls({
+				sys: 'fnos-mainline',
+				title: 'fnOS 主线测试版（半成品）',
+				infoSetter: function(el) { tagInfoFnos = el; },
+				btnSetter: function(el) { btnFnosMainlineFw = el; }
+			});
+			var fnosCard = osCard({
+				accent: 'blue',
+				mark: 'fn',
+				title: 'fnOS 主线测试版',
+				badge: '半成品',
+				badgeClass: 'amber',
+				subtitle: 'Linux 6.18 · fnOS 1.2.1011 Debian 12 rootfs · p16 + p29',
+				desc: '半成品 / 实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；首次启动自动扩容 p29，默认 SSH root/root，未启用 fnOS WiFi AP。安装行为与 iNextOS 相同：先格式化 p28/p29 并尝试备份旧 /etc 到 p28/fwinstaller-backup，只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。异常请保留日志并回退槽 B。',
+				controls: fnosControls
+			});
+
 			openwrtFile = E('input', {
 				'type': 'file',
 				'class': 'rcf-file',
@@ -1145,13 +1169,14 @@ return view.extend({
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS 与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS（半成品）与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
 				])
 			]);
 
 			return E('div', { 'class': 'rcf-panel', 'data-panel': 'install' }, [
 				notice,
 				inxCard,
+				fnosCard,
 				imwrtCard(),
 				owCard
 			]);
@@ -1169,7 +1194,7 @@ return view.extend({
 			if (isA) { btnBootA = bootBtn; btnPinA = pinBtn; } else { btnBootB = bootBtn; btnPinB = pinBtn; }
 			var facts = isA ? [
 				[ '引导内核', 'p16 · 64 MiB 槽' ],
-				[ '根文件系统', 'p18（普通固件 / IMWrt）或 p29（iNextOS）' ],
+				[ '根文件系统', 'p18（普通固件 / IMWrt）或 p29（iNextOS / fnOS）' ],
 				[ '数据盘', 'p29 由目标系统首次启动后挂载' ]
 			] : [
 				[ '引导内核', 'p17 · 64 MiB 槽' ],
@@ -1203,7 +1228,7 @@ return view.extend({
 
 			var rebootCopy = E('div', { 'class': 'rcf-reboot-copy' }, [
 				E('b', {}, [ '只重启，不切换启动槽' ]),
-				E('span', {}, [ '按当前 BOOTCONFIG 重新启动设备。请确保没有安装任务在运行；如果刚刷完 iNextOS 或普通 OpenWrt，重启后就会进入槽 A。' ])
+				E('span', {}, [ '按当前 BOOTCONFIG 重新启动设备。请确保没有安装任务在运行；如果刚刷完 iNextOS、fnOS 或普通 OpenWrt，重启后就会进入槽 A。' ])
 			]);
 			btnReboot = E('button', { 'type': 'button', 'class': 'rcf-btn danger', 'click': rebootNow }, [ '立即重启设备' ]);
 			var rebootCard = E('section', { 'class': 'rcf-card rcf-reboot-card' }, [ rebootCopy, btnReboot ]);
@@ -1253,18 +1278,19 @@ return view.extend({
 			backupsEl = E('pre', { 'class': 'rcf-pre compact' }, [ '(加载中…)' ]);
 			btnReloadHist = E('button', { 'type': 'button', 'class': 'rcf-btn ghost small', 'click': reloadHistoryAndBackups }, [ '刷新历史 / 备份' ]);
 			btnRestoreInx = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { restoreConfig('inextos'); } }, [ '恢复 iNextOS 配置' ]);
+			btnRestoreFnos = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { restoreConfig('fnos'); } }, [ '恢复 fnOS 配置' ]);
 			btnRestoreImwrt = E('button', { 'type': 'button', 'class': 'rcf-btn', 'click': function() { restoreConfig('imwrt'); } }, [ '恢复 IMWrt 配置' ]);
 			var backupCard = E('section', { 'class': 'rcf-card' }, [
 				E('div', { 'class': 'rcf-card-head' }, [
 					E('div', { 'class': 'rcf-card-title' }, [ E('h3', {}, [ '配置备份与安装历史' ]) ]),
 					btnReloadHist
 				]),
-				nodeText('p', 'rcf-card-desc', '每次安装前会尝试只读备份旧系统配置到 p28/fwinstaller-backup/：iNextOS 备份 /etc（tar.gz），IMWrt 备份 /etc/config（tar.gz）；安装历史追加到 p28/fwinstaller-history.log。恢复按钮使用最新一份对应备份，覆盖目标系统配置前请确认。'),
+				nodeText('p', 'rcf-card-desc', '每次安装前会尝试只读备份旧系统配置到 p28/fwinstaller-backup/：iNextOS 与 fnOS 备份 /etc（tar.gz），IMWrt 备份 /etc/config（tar.gz）；安装历史追加到 p28/fwinstaller-history.log。恢复按钮使用最新一份对应备份，覆盖目标系统配置前请确认。'),
 				E('div', { 'class': 'rcf-history-label' }, [ nodeText('span', '', '最近安装历史') ]),
 				historyEl,
 				E('div', { 'class': 'rcf-history-label' }, [ nodeText('span', '', 'p28 配置备份文件') ]),
 				backupsEl,
-				E('div', { 'class': 'rcf-card-actions' }, [ btnRestoreInx, btnRestoreImwrt ])
+				E('div', { 'class': 'rcf-card-actions' }, [ btnRestoreInx, btnRestoreFnos, btnRestoreImwrt ])
 			]);
 
 			mirrorInput = null;
@@ -1336,7 +1362,7 @@ return view.extend({
 			updateDock(lastStatus, lastTasks);
 			reloadHistoryAndBackups();
 			poll.add(refresh, 1);
-			if (!lastStatus.inextos_mainline_tag || !lastStatus.imwrt_yes_tag || !lastStatus.imwrt_no_tag || [ 'inextos_tag_state', 'imwrt_yes_tag_state', 'imwrt_no_tag_state' ].some(function(k) { return lastStatus[k] !== 'ok' && lastStatus[k] !== 'running'; })) prefetchTagsSilent();
+			if (!lastStatus.inextos_mainline_tag || !lastStatus.fnos_mainline_tag || !lastStatus.imwrt_yes_tag || !lastStatus.imwrt_no_tag || [ 'inextos_tag_state', 'fnos_tag_state', 'imwrt_yes_tag_state', 'imwrt_no_tag_state' ].some(function(k) { return lastStatus[k] !== 'ok' && lastStatus[k] !== 'running'; })) prefetchTagsSilent();
 			return root;
 		});
 	}

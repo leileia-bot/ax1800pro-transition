@@ -2,7 +2,7 @@
 # AX1800 Pro 过渡固件：GPT 写入 + iNextOS/IMWrt 固件下载与刷写后台
 # 两阶段流程：
 #   1) gpt inextos 按实际 eMMC 容量生成并写入兼容 GPT，手动重启后仍从 p17+p27 过渡固件启动
-#   2) start <inextos-mainline|imwrt-yes|imwrt-no> [tag]
+#   2) start <inextos-mainline|fnos-mainline|imwrt-yes|imwrt-no> [tag]
 #      校验 GPT 布局后先格式化 p28/p29，再下载并安装目标系统
 # iNextOS：p28=3GiB 下载区，p29=剩余空间 rootfs，写入 p16 内核和 p29 rootfs（保留 p17、p18、p27，不自动重启）
 # IMWrt：p28=3GiB kmod 源，p29=剩余空间数据盘，kmod 解压到 p28 根目录后直接写 p16 内核 + p18(rootfs) 并自动重启；p27 过渡固件保留
@@ -250,6 +250,22 @@ resolve_target() {
 			fi
 			TAG="$rtag"
 			;;
+		fnos|fnos-mainline|fnos-ax1800pro)
+			MODE=fnos
+			REPO=leileia-bot/ax1800pro-fnos
+			SYSNAME="fnOS 主线测试版（半成品）"
+			KERNEL="fnos-kernel.itb"
+			ROOTFS="fnos-rootfs-ax1800pro.ext4.xz"
+			rtag_clean="$rtag"
+			[ "$rtag_clean" = "latest" ] && rtag_clean=""
+			if [ -z "$rtag_clean" ]; then
+				rtag_clean=$(latest_fnos_tag) || { RESOLVE_ERR="${RESOLVE_ERR:-连接 GitHub 超时，无法获取 fnOS 最新 Release tag（仅允许 GitHub 直连）}"; return 1; }
+			fi
+			printf '%s\n' "$rtag_clean" | grep -Eq '^fnos-ax1800pro-[0-9]{8}-[0-9]{6}$' \
+				|| { RESOLVE_ERR="fnOS Release tag 格式不匹配: $rtag_clean"; return 1; }
+			TAG="$rtag_clean"
+			BASE="https://github.com/$REPO/releases/download/$TAG"
+			;;
 		imwrt-yes|imwrt-no)
 			MODE=imwrt
 			case "$rsys" in
@@ -363,17 +379,18 @@ restore_config_cmd() {
 	mnt=$(mount_p28_if_needed mmcblk0p28) || { echo "错误: 无法挂载 p28 读取配置备份"; return 1; }
 	bdir="$mnt/$BACKUP_DIRNAME"
 	case "$mode" in
-		inextos)
-			bf=$(ls -1t "$bdir"/inextos-etc-*.tar.gz 2>/dev/null | head -1)
-			[ -n "$bf" ] || { echo "错误: p28 没有 iNextOS 配置备份（inextos-etc-*.tar.gz）"; return 1; }
+		inextos|fnos)
+			if [ "$mode" = fnos ]; then rlabel="fnOS"; else rlabel="iNextOS"; fi
+			bf=$(ls -1t "$bdir"/${mode}-etc-*.tar.gz 2>/dev/null | head -1)
+			[ -n "$bf" ] || { echo "错误: p28 没有 $rlabel 配置备份（${mode}-etc-*.tar.gz）"; return 1; }
 			umount_partition mmcblk0p29 >/dev/null 2>&1 || true
 			rmnt=/mnt/fwinstaller-restore
 			mkdir -p "$rmnt" || return 1
 			mount -o rw /dev/mmcblk0p29 "$rmnt" >/dev/null 2>&1 || { echo "错误: 无法挂载 p29（可能是首次安装尚未格式化或文件系统不支持）"; return 1; }
-			tar -xzf "$bf" -C "$rmnt" || { umount "$rmnt"; echo "错误: 解压 iNextOS 备份失败"; return 1; }
+			tar -xzf "$bf" -C "$rmnt" || { umount "$rmnt"; echo "错误: 解压 $rlabel 备份失败"; return 1; }
 			sync
 			umount "$rmnt" >/dev/null 2>&1 || true
-			echo "已恢复 iNextOS /etc 配置: $(basename "$bf")"
+			echo "已恢复 $rlabel /etc 配置: $(basename "$bf")"
 			;;
 		imwrt)
 			bf=$(ls -1t "$bdir"/imwrt-config-*.tar.gz 2>/dev/null | head -1)
@@ -397,7 +414,7 @@ restore_config_cmd() {
 			done
 			[ "$mounted" = 1 ] || { echo "错误: 未找到可写的 IMWrt 配置分区（p22/p29 挂载失败或无 /etc 目录）；备份文件在 $bf"; return 1; }
 			;;
-		*) echo "错误: 用法 restore-config <inextos|imwrt>"; return 2 ;;
+		*) echo "错误: 用法 restore-config <inextos|fnos|imwrt>"; return 2 ;;
 	esac
 }
 
@@ -436,6 +453,7 @@ cache_put() {
 }
 
 TAG_META_INX="$TAGDIR/inextos.state"
+TAG_META_FNOS="$TAGDIR/fnos.state"
 TAG_META_YES="$TAGDIR/imwrt-yes.state"
 TAG_META_NO="$TAGDIR/imwrt-no.state"
 
@@ -542,6 +560,21 @@ fetch_imwrt_tags_net() {
 	return 1
 }
 
+fetch_fnos_tag_net() {
+	fn_atom_url="https://github.com/leileia-bot/ax1800pro-fnos/releases.atom"
+	for fn_url in $(url_candidates "$fn_atom_url" | awk '!seen[$0]++'); do
+		fn_tag=$(curl -fsSL --connect-timeout 2 --max-time 5 "$fn_url" 2>/dev/null | tr -d '\r' \
+			| sed -n -e 's#.*\(fnos-ax1800pro-[0-9]\{8\}-[0-9]\{6\}\).*#\1#p' \
+			| sort -r | head -1)
+		if [ -n "$fn_tag" ]; then
+			save_route_for "$fn_url" "$fn_atom_url"
+			printf '%s\n' "$fn_tag"
+			return 0
+		fi
+	done
+	return 1
+}
+
 latest_tag() {
 	repo="$1"
 	mkdir -p "$TAGDIR"
@@ -556,6 +589,23 @@ latest_tag() {
 		printf '%s\n' "$tag"
 	else
 		tag_state_write "$TAG_META_INX" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
+		return 1
+	fi
+}
+
+latest_fnos_tag() {
+	mkdir -p "$TAGDIR"
+	cache="$TAGDIR/leileia-bot_ax1800pro-fnos.tag"
+	if cached=$(cache_get "$cache"); then
+		printf '%s\n' "$cached"; return 0
+	fi
+	tag=$(fetch_fnos_tag_net || true)
+	if [ -n "$tag" ]; then
+		cache_put "$cache" "$tag"
+		tag_state_write "$TAG_META_FNOS" ok ""
+		printf '%s\n' "$tag"
+	else
+		tag_state_write "$TAG_META_FNOS" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
 		return 1
 	fi
 }
@@ -598,9 +648,11 @@ refresh_tags_worker() {
 	rt_tmp="$TAGDIR/fetch.tmp.$$"
 	rm -rf "$rt_tmp"; mkdir -p "$rt_tmp"
 	( t=$(fetch_inextos_tag_net || true); printf '%s\n' "$t" > "$rt_tmp/inextos" ) &
+	( t=$(fetch_fnos_tag_net || true); printf '%s\n' "$t" > "$rt_tmp/fnos" ) &
 	( t=$(fetch_imwrt_tags_net || true); printf '%s\n' "$t" > "$rt_tmp/imwrt" ) &
 	wait
 	rt_inx=$(sed -n '1p' "$rt_tmp/inextos" 2>/dev/null)
+	rt_fnos=$(sed -n '1p' "$rt_tmp/fnos" 2>/dev/null)
 	rt_imwrt=$(cat "$rt_tmp/imwrt" 2>/dev/null)
 	rm -rf "$rt_tmp"
 	if [ -n "$rt_inx" ]; then
@@ -608,6 +660,12 @@ refresh_tags_worker() {
 		tag_state_write "$TAG_META_INX" ok ""
 	else
 		tag_state_write "$TAG_META_INX" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
+	fi
+	if [ -n "$rt_fnos" ]; then
+		cache_put "$TAGDIR/leileia-bot_ax1800pro-fnos.tag" "$rt_fnos"
+		tag_state_write "$TAG_META_FNOS" ok ""
+	else
+		tag_state_write "$TAG_META_FNOS" timeout "连接 GitHub 超时（仅允许 GitHub 直连）"
 	fi
 	rt_yes=$(printf '%s\n' "$rt_imwrt" | sed -n 's/^yes=//p' | head -1)
 	rt_no=$(printf '%s\n' "$rt_imwrt" | sed -n 's/^no=//p' | head -1)
@@ -622,6 +680,7 @@ start_tag_fetch_worker() {
 	mkdir -p "$TAGDIR"
 	if tag_fetch_running; then return 0; fi
 	tag_state_write "$TAG_META_INX" running "正在连接 GitHub…"
+	tag_state_write "$TAG_META_FNOS" running "正在连接 GitHub…"
 	tag_state_write "$TAG_META_YES" running "正在连接 GitHub…"
 	tag_state_write "$TAG_META_NO" running "正在连接 GitHub…"
 	( refresh_tags_worker ) >/dev/null 2>&1 &
@@ -676,9 +735,11 @@ status_cmd() {
 		echo "inextos_supported=0"
 	fi
 	echo "inextos_mainline_tag=$(cached_tag leileia-bot/ax1800pro-iNextOS)"
+	echo "fnos_mainline_tag=$(cached_tag leileia-bot/ax1800pro-fnos)"
 	echo "imwrt_yes_tag=$(printf '%s\n' "$tags" | sed -n 's/^yes=//p')"
 	echo "imwrt_no_tag=$(printf '%s\n' "$tags" | sed -n 's/^no=//p')"
 	echo "inextos_tag_state=$(tag_state_value "$TAG_META_INX")"
+	echo "fnos_tag_state=$(tag_state_value "$TAG_META_FNOS")"
 	echo "imwrt_yes_tag_state=$(tag_state_value "$TAG_META_YES")"
 	echo "imwrt_no_tag_state=$(tag_state_value "$TAG_META_NO")"
 }
@@ -726,7 +787,11 @@ probe_rootfs_os() {
 		mnt="$tmpmnt"
 	fi
 	kind=""; desc=""
-	if [ -f "$mnt/etc/inextos-release" ] || grep -qi 'inextos' "$mnt/etc/os-release" 2>/dev/null; then
+	if [ -d "$mnt/usr/trim" ] || grep -qi '^ID=fnos' "$mnt/etc/os-release" 2>/dev/null; then
+		kind="fnOS"
+		desc=$(grep -m1 '^PRETTY_NAME=' "$mnt/etc/os-release" 2>/dev/null | cut -d= -f2- | tr -d "\"'")
+		[ -n "$desc" ] || desc="fnOS (Debian $(cat "$mnt/etc/debian_version" 2>/dev/null || echo '?'))"
+	elif [ -f "$mnt/etc/inextos-release" ] || grep -qi 'inextos' "$mnt/etc/os-release" 2>/dev/null; then
 		kind="iNextOS"
 		desc=$(grep -m1 '^PRETTY_NAME=' "$mnt/etc/os-release" 2>/dev/null | cut -d= -f2- | tr -d "\"'")
 		[ -n "$desc" ] || desc=$(head -n 1 "$mnt/etc/inextos-release" 2>/dev/null)
@@ -1240,7 +1305,7 @@ preflight_cmd() {
 	fi
 	PF_BASE="$BASE"
 
-	if [ "$MODE" = inextos ]; then
+	if [ "$MODE" = inextos ] || [ "$MODE" = fnos ]; then
 		preflight_check_asset "内核" "$KERNEL"
 		preflight_check_asset "rootfs" "$ROOTFS"
 		preflight_check_asset "安装脚本" "$SCRIPT"
@@ -1299,8 +1364,10 @@ run_install() {
 	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB），目标 ${TAG:-latest}"
 
 	command -v curl >/dev/null 2>&1 || fail "缺少 curl"
-	[ "$MODE" = inextos ] && { command -v xz >/dev/null 2>&1 || fail "缺少 xz"; }
-	[ "$MODE" = imwrt ] && { command -v unzip >/dev/null 2>&1 || fail "缺少 unzip"; }
+	case "$MODE" in
+		inextos|fnos) command -v xz >/dev/null 2>&1 || fail "缺少 xz" ;;
+		imwrt) command -v unzip >/dev/null 2>&1 || fail "缺少 unzip" ;;
+	esac
 
 	P29_GIB=$(gib_from_sectors "$(p29_size)")
 	if [ "$LOCAL" = 1 ]; then
@@ -1328,13 +1395,14 @@ run_install() {
 
 	set_state running "备份旧配置"
 	task_add backup_cfg "备份旧配置" "只读挂载旧系统，把配置备份到 p28"
-	if [ "$MODE" = inextos ]; then
-		backup_config_from_part mmcblk0p29 inextos "$MNT"
-	else
-		mkdir -p "$MNT/$BACKUP_DIRNAME" 2>/dev/null || true
-		backup_config_from_part mmcblk0p22 imwrt "$MNT"
-		ls "$MNT/$BACKUP_DIRNAME"/imwrt-config-*.tar.gz >/dev/null 2>&1 || backup_config_from_part mmcblk0p18 imwrt "$MNT"
-	fi
+	case "$MODE" in
+		inextos|fnos) backup_config_from_part mmcblk0p29 "$MODE" "$MNT" ;;
+		*)
+			mkdir -p "$MNT/$BACKUP_DIRNAME" 2>/dev/null || true
+			backup_config_from_part mmcblk0p22 imwrt "$MNT"
+			ls "$MNT/$BACKUP_DIRNAME"/imwrt-config-*.tar.gz >/dev/null 2>&1 || backup_config_from_part mmcblk0p18 imwrt "$MNT"
+			;;
+	esac
 	task_finish backup_cfg 0 0 "旧配置备份检查完成（有则保存在 $MNT/$BACKUP_DIRNAME/）"
 
 	set_state running "格式化 p29"
@@ -1342,7 +1410,7 @@ run_install() {
 	format_ext4_part mmcblk0p29 p29-data fmt_p29 || fail "格式化 p29 失败"
 	task_finish fmt_p29 0 0 "p29 已格式化为 ext4（${P29_GIB} GiB）"
 
-	if [ "$MODE" = inextos ]; then
+	if [ "$MODE" = inextos ] || [ "$MODE" = fnos ]; then
 		set_state running "准备 $SYSNAME 下载工作区"
 		task_add work "准备下载工作区" "准备 p28 工作目录并检查可用空间"
 		if [ "$LOCAL" = 1 ]; then
@@ -1364,7 +1432,7 @@ run_install() {
 		cd "$WORK" || fail "进入 $WORK 失败"
 
 		if [ "$LOCAL" = 1 ]; then
-			task_add dl_local "使用本地固件" "检查本地 iNextOS 文件"
+			task_add dl_local "使用本地固件" "检查本地 $SYSNAME 文件"
 			for f in "$KERNEL" "$ROOTFS" "$SCRIPT" "$SUMS"; do
 				[ -s "$WORK/$f" ] || fail "本地目录缺少 $f（需要 $KERNEL / $ROOTFS / $SCRIPT / $SUMS）"
 			done
@@ -1391,8 +1459,8 @@ run_install() {
 		if ! grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$WORK/$SCRIPT" || \
 		   ! grep -Fq 'of=/dev/mmcblk0p29' "$WORK/$SCRIPT" || \
 		   grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$WORK/$SCRIPT"; then
-			task_set verify failed -1 0 0 0 "iNextOS Release 布局不匹配（不是 p29 rootfs 布局）"
-			fail "iNextOS 固件仍是旧 p28 布局（install-to-emmc.sh 未切到 p29），拒绝安装"
+			task_set verify failed -1 0 0 0 "$SYSNAME Release 布局不匹配（不是 p29 rootfs 布局）"
+			fail "$SYSNAME 固件仍是旧 p28 布局（install-to-emmc.sh 未切到 p29），拒绝安装"
 		fi
 		task_finish verify 0 0 "3 个文件 SHA256 与 p29 布局校验全部通过"
 
@@ -1401,7 +1469,7 @@ run_install() {
 		say "== 写内核到 p16（保留 p17）=="
 		P16_BYTES=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
 		KERN_BYTES=$(wc -c < "$WORK/$KERNEL")
-		[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "iNextOS kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
+		[ "$KERN_BYTES" -le "$P16_BYTES" ] || fail "$SYSNAME kernel 超过 p16 容量: $KERN_BYTES > $P16_BYTES"
 		if ! dd if="$WORK/$KERNEL" of=/dev/mmcblk0p16 bs=4M conv=fsync >>"$LOG" 2>&1; then
 			task_set flash failed -1 0 0 0 "写入 p16 内核失败"
 			fail "写入 p16 内核失败"
@@ -1944,6 +2012,7 @@ start_job() {
 validate_sys_arg() {
 	case "$1" in
 		inextos|inextos-612|inextos-618|inextos-mainline) echo "inextos-mainline" ;;
+		fnos|fnos-mainline|fnos-ax1800pro) echo "fnos-mainline" ;;
 		imwrt-yes|imwrt-no) echo "$1" ;;
 		*) return 1 ;;
 	esac
@@ -1965,12 +2034,12 @@ case "$1" in
 		case "$2" in inextos) start_job _gpt inextos "" "" ;; *) echo "用法: fwinstaller gpt inextos"; exit 2 ;; esac ;;
 	start)
 		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
-		sys=$(validate_sys_arg "$2") || { echo "错误: 只支持 inextos-mainline、imwrt-yes、imwrt-no"; exit 2; }
+		sys=$(validate_sys_arg "$2") || { echo "错误: 只支持 inextos-mainline、fnos-mainline、imwrt-yes、imwrt-no"; exit 2; }
 		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$3" "" ;;
 	start-local)
 		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
-		sys=$(validate_sys_arg "$2") || { echo "错误: start-local 只支持 inextos-mainline、imwrt-yes、imwrt-no"; exit 2; }
+		sys=$(validate_sys_arg "$2") || { echo "错误: start-local 只支持 inextos-mainline、fnos-mainline、imwrt-yes、imwrt-no"; exit 2; }
 		[ -n "$3" ] || { echo "错误: 缺少本地固件目录"; exit 2; }
 		if [ -n "$4" ] && [ "$4" != "latest" ]; then echo "$4" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$4" "$3" ;;
@@ -2007,5 +2076,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|imwrt>|gpt inextos|start <sys> [tag]|start-local <sys> <dir> [tag]|prepare-upload|start-openwrt <file>|start-openwrt-url <url>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|quick-status|dashboard|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|fnos|imwrt>|gpt inextos|start <sys> [tag]|start-local <sys> <dir> [tag]|prepare-upload|start-openwrt <file>|start-openwrt-url <url>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac

@@ -15,11 +15,18 @@
 安装器页面采用 Bootdeck 三段式 deck，像“第二个 U-Boot”一样按任务分页：
 
 - **顶部状态总览**：显示当前启动槽、GPT 布局、过渡内核版本、eMMC 寿命/Pre-EOL/dmesg 报错，以及槽 A / 槽 B 校验状态；GPT 未初始化时顶部提示栏直接提供「刷入兼容 GPT」，已就绪时折叠为「重写兼容 GPT」。
-- **系统安装**：iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO（并排双变体）、普通 OpenWrt / ImmortalWrt 卡片；每张卡片直接显示 Git 当前最新固件名称与构建时间（从最新 Release 标签解析）并保留「预检」「刷入此版本 / 刷入槽 A 并重启」；因每个发布家族只保留最新一版固件，不再提供版本标签输入框与本地目录离线安装，iNextOS / IMWrt 均从 GitHub 最新 Release 拉取安装（顶部「刷新 Git 信息」用于刷新标签缓存）；iNextOS 卡片保留仅更新内核 + 模块的局部升级，IMWrt 不再提供单独的 kmod 局部升级入口。普通 OpenWrt / ImmortalWrt 卡片支持浏览器直接上传本地固件，或填写 http/https 网址由路由器下载固件后写入槽 A（支持 `sysupgrade` tar 与 `factory.bin`）。系统 → 备份与更新页面的标准「更新固件」入口已禁用并替换为提示：更新过渡固件请在 U-Boot 内更新，更新普通固件请在固件安装器内更新。
+- **系统安装**：iNextOS 主线测试版、fnOS 主线测试版（半成品）、IMWrt WiFi-YES / WiFi-NO（并排双变体）、普通 OpenWrt / ImmortalWrt 卡片；每张卡片直接显示 Git 当前最新固件名称与构建时间（从最新 Release 标签解析）并保留「预检」「刷入此版本 / 刷入槽 A 并重启」；因每个发布家族只保留最新一版固件，不再提供版本标签输入框与本地目录离线安装，iNextOS / fnOS / IMWrt 均从 GitHub 最新 Release 拉取安装（顶部「刷新 Git 信息」用于刷新标签缓存）；iNextOS 卡片保留仅更新内核 + 模块的局部升级，IMWrt 不再提供单独的 kmod 局部升级入口。普通 OpenWrt / ImmortalWrt 卡片支持浏览器直接上传本地固件，或填写 http/https 网址由路由器下载固件后写入槽 A（支持 `sysupgrade` tar 与 `factory.bin`）。系统 → 备份与更新页面的标准「更新固件」入口已禁用并替换为提示：更新过渡固件请在 U-Boot 内更新，更新普通固件请在固件安装器内更新。
 - **启动与槽位**：槽 A、槽 B 各一张独立卡片，显示引导内核/rootfs/数据盘事实、当前槽高亮与校验徽章；「切到 A/B 并重启」写入主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 槽位后立即重启；「设为默认启动槽」只固定配置不重启；底部另有「立即重启设备」不修改 BOOTCONFIG。安装任务运行期间上述按钮自动禁用，后端也会拒绝执行，避免和刷写流程冲突。
 - **维护与日志**：执行进度卡片（逐任务百分比、已下载/总量、速度、ETA、耗时、原始日志折叠保留）、配置备份与安装历史；下载固定使用 GitHub 直连，不提供镜像前缀设置。
 - **底部任务 Dock**：在「系统安装」或「启动与槽位」页执行任务时悬浮显示进度与状态，可一键跳到「维护与日志」详情；所有危险操作使用主题内确认弹窗而非浏览器原生 confirm。
 
+
+## 固件安装器 1.4.2：新增 fnOS（半成品）
+
+- **系统安装新增 fnOS 主线测试版（半成品）卡片**：与 iNextOS 相同走 p28/p29 与 p16+p29 布局（只写 p16 内核 + p29 rootfs，保留 p18 与 p17+p27 过渡固件，完成后切回槽 A 并手动重启），来源固定为 `leileia-bot/ax1800pro-fnos` 最新 Release。
+- **Release 标签解析**：fnOS Release 目前标记为 prerelease，GitHub `/releases/latest` 不可用；安装器改为从 `releases.atom` 解析最新 `fnos-ax1800pro-YYYYMMDD-HHMMSS` 标签并缓存，预检、刷写与 Git 当前固件显示均使用该标签。
+- **配置备份/恢复与识别**：安装前备份旧 p29 `/etc` 到 `p28/fwinstaller-backup/fnos-etc-*.tar.gz`，维护页新增「恢复 fnOS 配置」；主页探测 p29 时通过 `/usr/trim` 识别 fnOS，避免因 Debian 12 基础被误判为 iNextOS。
+- **页面与提示**：fnOS 卡片标注「半成品」并说明实验性、未启用 WiFi AP、默认 SSH root/root；刷写确认框和顶部提示同步明确半成品风险。
 
 ## 固件安装器 1.4.1 增强
 
