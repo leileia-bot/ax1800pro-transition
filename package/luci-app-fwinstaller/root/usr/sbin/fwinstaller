@@ -119,6 +119,7 @@ disk_sectors() { cat /sys/class/block/mmcblk0/size 2>/dev/null || echo 0; }
 p27_size() { cat /sys/class/block/mmcblk0p27/size 2>/dev/null || echo 0; }
 p28_size() { cat /sys/class/block/mmcblk0p28/size 2>/dev/null || echo 0; }
 p29_size() { cat /sys/class/block/mmcblk0p29/size 2>/dev/null || echo 0; }
+p30_size() { cat /sys/class/block/mmcblk0p30/size 2>/dev/null || echo 0; }
 part_start() { cat "/sys/class/block/$1/start" 2>/dev/null || echo 0; }
 
 github_url() {
@@ -418,12 +419,19 @@ restore_config_cmd() {
 	esac
 }
 
-# legacy: p27=1GiB 过渡固件(rootfs_1)，p28=3GiB 下载/kmod，p29=剩余空间 rootfs/data
-# p18=rootfs 留给 IMWrt/普通固件 sysupgrade
+# legacy(iNextOS/IMWrt): p27=1GiB 过渡固件，p28=3GiB，p29=剩余空间 rootfs/data
+# fnos (fnOS 专用): p27/p28 同上，p29=固定 10GiB fnOS 系统 rootfs，p30=剩余空间 fnOS 存储
 detect_layout() {
 	n="$(disk_sectors)"
-	exp=""
+	exp=""; exp30=""
 	if [ "$n" -gt $((P29_START + 2048)) ] 2>/dev/null; then exp=$((n - P29_START - 33)); fi
+	P30_START=35633152; P30_SIZE_EXP=20971520
+	if [ "$n" -gt $((P30_START + 2048)) ] 2>/dev/null; then exp30=$((n - P30_START - 33)); fi
+	[ "$(part_start mmcblk0p27)" = "$P27_START" ] && [ "$(p27_size)" = "$P27_SIZE" ] && \
+	[ "$(part_start mmcblk0p28)" = "$P28_START" ] && [ "$(p28_size)" = "$P28_SIZE" ] && \
+	[ "$(part_start mmcblk0p29)" = "$P29_START" ] && [ "$(p29_size)" = "$P30_SIZE_EXP" ] && \
+	[ "$(part_start mmcblk0p30)" = "$P30_START" ] && [ -n "$exp30" ] && [ "$(p30_size)" = "$exp30" ] && \
+	{ echo fnos; return; }
 	[ "$(part_start mmcblk0p27)" = "$P27_START" ] && [ "$(p27_size)" = "$P27_SIZE" ] && \
 	[ "$(part_start mmcblk0p28)" = "$P28_START" ] && [ "$(p28_size)" = "$P28_SIZE" ] && \
 	[ "$(part_start mmcblk0p29)" = "$P29_START" ] && [ -n "$exp" ] && [ "$(p29_size)" = "$exp" ] && \
@@ -1110,31 +1118,63 @@ write_gpt() {
 	# p29 可能在开机时被 p29-automount 自动挂载，GPT 写入前先卸载工作分区
 	unmount_partition mmcblk0p28 || fail "p28 已挂载且无法卸载，请先手动卸载再写 GPT"
 	unmount_partition mmcblk0p29 || fail "p29 已挂载且无法卸载，请先手动卸载再写 GPT"
+	FWGPT=/usr/sbin/fwgpt
+	SHA_TEMPLATE=""
 	case "$target" in
 		inextos)
 			G="$GPTDIR/inextos"
 			TEMPLATE="$G/gpt.bin"
 			SHA_TEMPLATE=5f5c7c02e674d6bbb34c1b0b66f08174e9659e1a0c78dd418b87dbd22c287553
 			;;
+		fnos)
+			# GPT 模板与容量适配工具随 fnOS Release 发布（不在过渡固件内固化）
+			rtag_clean=$(latest_fnos_tag) || fail "连接 GitHub 超时，无法获取 fnOS 最新 Release tag（仅允许 GitHub 直连）"
+			FBASE="https://github.com/leileia-bot/ax1800pro-fnos/releases/download/$rtag_clean"
+			GTMP=/tmp/fnos-gpt
+			rm -rf "$GTMP"; mkdir -p "$GTMP" || fail "无法创建 $GTMP"
+			for gf in fnos-gpt-template.bin fwgpt-fnos sha256sums.txt; do
+				github_pick_url "$FBASE/$gf"
+				curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 "$PICK_URL" -o "$GTMP/$gf" || fail "下载 fnOS $gf 失败"
+			done
+			TEMPLATE="$GTMP/fnos-gpt-template.bin"
+			FWGPT="$GTMP/fwgpt-fnos"
+			chmod 755 "$FWGPT" || fail "fwgpt-fnos 不可执行"
+			exp_sha=$(awk '$2 == "fnos-gpt-template.bin" { print $1; exit }' "$GTMP/sha256sums.txt")
+			[ -n "$exp_sha" ] || fail "fnOS sha256sums.txt 缺少 GPT 模板校验值"
+			act_sha=$(sha256sum "$TEMPLATE" | awk '{ print $1 }')
+			[ "$act_sha" = "$exp_sha" ] || fail "fnOS GPT 模板 SHA256 校验失败"
+			SHA_TEMPLATE="$exp_sha"
+			;;
 		*) fail "未知目标: $target" ;;
 	esac
-	[ -x /usr/sbin/fwgpt ] || fail "缺少 /usr/sbin/fwgpt，无法生成容量适配 GPT"
+	[ -x "$FWGPT" ] || fail "缺少 GPT 适配工具"
 	[ -f "$TEMPLATE" ] || fail "缺少 GPT 模板: $TEMPLATE"
 	task_finish gpt_check 0 0 "检查通过：eMMC ${N} 扇区（$(gib_from_sectors "$N") GiB），按实际容量生成 GPT"
 
-	task_add gpt_verify "生成容量适配 GPT" "调整 p29 到实际磁盘末尾并重算主/备份 GPT"
-	echo "$SHA_TEMPLATE  $TEMPLATE" | sha256sum -c - || fail "GPT 模板 SHA256 校验失败"
+	task_add gpt_verify "生成容量适配 GPT" "按目标布局重算主/备份 GPT"
+	if [ "$target" = fnos ]; then
+		[ "$N" -gt $((35633152 + 2048)) ] || fail "eMMC 容量不足以切 fnOS 布局: ${N}"
+	else
+		echo "$SHA_TEMPLATE  $TEMPLATE" | sha256sum -c - || fail "GPT 模板 SHA256 校验失败"
+	fi
 	MAIN=/tmp/fwinstaller-gpt-main.bin
 	BAK=/tmp/fwinstaller-gpt-backup.bin
 	rm -f "$MAIN" "$BAK"
-	out=$(/usr/sbin/fwgpt adjust "$TEMPLATE" "$N" "$MAIN" "$BAK" 2>&1) || fail "生成 GPT 失败: $out"
+	out=$("$FWGPT" adjust "$TEMPLATE" "$N" "$MAIN" "$BAK" 2>&1) || fail "生成 GPT 失败: $out"
 	say "$out"
 	[ "$(wc -c < "$MAIN" 2>/dev/null)" = "17408" ] || fail "生成的主 GPT 大小异常"
 	[ "$(wc -c < "$BAK" 2>/dev/null)" = "16896" ] || fail "生成的备份 GPT 大小异常"
 	P29_SECTORS=$(printf '%s\n' "$out" | sed -n 's/.*p29_sectors=\([0-9][0-9]*\).*/\1/p')
 	[ -n "$P29_SECTORS" ] || fail "无法解析生成的 p29 大小"
 	P29_GIB=$(gib_from_sectors "$P29_SECTORS")
-	task_finish gpt_verify 0 0 "已生成主/备份 GPT：p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB"
+	if [ "$target" = fnos ]; then
+		P30_SECTORS=$(printf '%s\n' "$out" | sed -n 's/.*p30_sectors=\([0-9][0-9]*\).*/\1/p')
+		[ -n "$P30_SECTORS" ] || fail "无法解析生成的 p30 大小"
+		P30_GIB=$(gib_from_sectors "$P30_SECTORS")
+		task_finish gpt_verify 0 0 "已生成 fnOS 主/备份 GPT：p27 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB 系统 + p30 ${P30_GIB} GiB 存储"
+	else
+		task_finish gpt_verify 0 0 "已生成主/备份 GPT：p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB"
+	fi
 
 	set_state running "写入主 GPT"
 	task_add gpt_main "写入主 GPT" "dd -> LBA 0（34 扇区）"
@@ -1150,7 +1190,11 @@ write_gpt() {
 	rm -f "$MAIN" "$BAK"
 	task_finish gpt_bak 0 0 "盘尾备份 GPT 已写入"
 
-	set_state done "GPT 已写入（p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB），请手动重启回到本过渡固件后再安装系统"
+	if [ "$target" = fnos ]; then
+		set_state done "fnOS GPT 已写入（p27 1.00 GiB + p28 3.00 GiB + p29 10.00 GiB 系统 + p30 ${P30_GIB:-剩余} GiB 存储），请手动重启回到本过渡固件，再安装 fnOS"
+	else
+		set_state done "GPT 已写入（p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB），请手动重启回到本过渡固件后再安装系统"
+	fi
 	say "===== GPT 写入完成，未自动重启 ====="
 }
 
@@ -1281,15 +1325,10 @@ preflight_cmd() {
 		PF_OK=0
 	fi
 	pf_layout=$(detect_layout)
-	if [ "$pf_layout" = legacy ]; then
-		echo "[OK] GPT 布局：p27=1.00GiB / p28=3.00GiB / p29=$(gib_from_sectors "$(p29_size)")GiB"
-	else
-		echo "[FAIL] GPT 不是当前兼容布局（请先刷入 GPT 并重启）"
-		PF_OK=0
-	fi
 	for part in mmcblk0p16 mmcblk0p17 mmcblk0p18 mmcblk0p27 mmcblk0p28 mmcblk0p29; do
 		if [ -b "/dev/$part" ]; then :; else echo "[FAIL] 缺少分区 /dev/$part"; PF_OK=0; fi
 	done
+	[ -b /dev/mmcblk0p30 ] || echo "[INFO] 当前无 p30（旧 GPT 布局）"
 	if [ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p18 ]; then
 		p16_b=$(( $(cat /sys/class/block/mmcblk0p16/size 2>/dev/null || echo 0) * 512 ))
 		p18_b=$(( $(cat /sys/class/block/mmcblk0p18/size 2>/dev/null || echo 0) * 512 ))
@@ -1304,6 +1343,22 @@ preflight_cmd() {
 		return 1
 	fi
 	PF_BASE="$BASE"
+	if [ "$MODE" = fnos ]; then
+		if [ "$pf_layout" = fnos ]; then
+			echo "[OK] GPT 布局：fnOS 专用 p29=$(gib_from_sectors "$(p29_size)")GiB 系统 / p30=$(gib_from_sectors "$(p30_size)")GiB 存储"
+		else
+			echo "[FAIL] 安装 fnOS 需要 fnOS 专用 GPT（p29 固定 10GiB + p30 剩余存储）；请先点「写入 fnOS GPT」并重启回过渡固件"
+			PF_OK=0
+		fi
+		[ -b /dev/mmcblk0p30 ] || { echo "[FAIL] 缺少分区 /dev/mmcblk0p30"; PF_OK=0; }
+	else
+		if [ "$pf_layout" = legacy ]; then
+			echo "[OK] GPT 布局：p27=1.00GiB / p28=3.00GiB / p29=$(gib_from_sectors "$(p29_size)")GiB"
+		else
+			echo "[FAIL] GPT 不是当前兼容布局（请先写入旧兼容 GPT 并重启）"
+			PF_OK=0
+		fi
+	fi
 
 	if [ "$MODE" = inextos ] || [ "$MODE" = fnos ]; then
 		preflight_check_asset "内核" "$KERNEL"
@@ -1316,7 +1371,14 @@ preflight_cmd() {
 			curl -fsSL --connect-timeout 5 --max-time 20 "$PICK_URL" -o "$pf_script" 2>/dev/null && pf_script_ok=1
 		fi
 		if [ "$pf_script_ok" = 1 ]; then
-			if grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$pf_script" && \
+			if [ "$MODE" = fnos ]; then
+				if grep -Fq 'P29_SIZE=20971520' "$pf_script" && grep -Fq 'P30_START=35633152' "$pf_script" && \
+				   grep -Fq 'of=/dev/mmcblk0p29' "$pf_script" && ! grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$pf_script"; then
+					echo "[OK] 兼容性：install-to-emmc.sh 为 fnOS p29 10GiB + p30 存储布局"
+				else
+					echo "[FAIL] 兼容性：install-to-emmc.sh 不是 fnOS p29 10GiB/p30 布局（旧 Release）"; PF_OK=0
+				fi
+			elif grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$pf_script" && \
 			   grep -Fq 'of=/dev/mmcblk0p29' "$pf_script" && \
 			   ! grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$pf_script"; then
 				echo "[OK] 兼容性：install-to-emmc.sh 为 p16+p29 布局"
@@ -1357,9 +1419,14 @@ run_install() {
 	layout=$(detect_layout)
 	N="$(disk_sectors)"
 	say "当前 GPT 布局: $layout，eMMC 总扇区: $N"
-	[ "$layout" = legacy ] || fail "当前 GPT 不是兼容布局（p27=1GiB 过渡，p28=3GiB，p29=实际剩余空间）；请先刷入 GPT 并重启"
 	[ -b /dev/mmcblk0p16 ] && [ -b /dev/mmcblk0p17 ] && [ -b /dev/mmcblk0p18 ] && [ -b /dev/mmcblk0p27 ] && [ -b /dev/mmcblk0p28 ] && [ -b /dev/mmcblk0p29 ] || fail "找不到 p16/p17/p18/p27/p28/p29"
 	resolve_target "$sys" "$tag" || fail "$RESOLVE_ERR"
+	if [ "$MODE" = fnos ]; then
+		[ "$layout" = fnos ] || fail "安装 fnOS 需要 fnOS 专用 GPT（p29=10GiB 系统 + p30=剩余存储）；请先写入 fnOS GPT 并重启回过渡固件"
+		[ -b /dev/mmcblk0p30 ] || fail "找不到 p30 存储分区；请先写入 fnOS GPT 并重启"
+	else
+		[ "$layout" = legacy ] || fail "当前 GPT 不是旧兼容布局（p27=1GiB 过渡，p28=3GiB，p29=实际剩余空间）；请先写入旧 GPT 并重启"
+	fi
 	HIST_TAG="${TAG:-latest}"; HIST_TARGET="$SYSNAME"; HIST_MODE="$MODE"
 	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB），目标 ${TAG:-latest}"
 
@@ -1409,6 +1476,13 @@ run_install() {
 	task_add fmt_p29 "格式化 p29" "清空旧系统/数据盘（ext4，${P29_GIB}GiB）"
 	format_ext4_part mmcblk0p29 p29-data fmt_p29 || fail "格式化 p29 失败"
 	task_finish fmt_p29 0 0 "p29 已格式化为 ext4（${P29_GIB} GiB）"
+	if [ "$MODE" = fnos ]; then
+		P30_GIB=$(gib_from_sectors "$(p30_size)")
+		set_state running "格式化 p30"
+		task_add fmt_p30 "格式化 p30" "fnOS 存储分区（ext4，${P30_GIB}GiB）"
+		format_ext4_part mmcblk0p30 fnos_data fmt_p30 || fail "格式化 p30 失败"
+		task_finish fmt_p30 0 0 "p30 已格式化为 ext4（${P30_GIB} GiB，label=fnos_data）"
+	fi
 
 	if [ "$MODE" = inextos ] || [ "$MODE" = fnos ]; then
 		set_state running "准备 $SYSNAME 下载工作区"
@@ -1456,13 +1530,19 @@ run_install() {
 		done
 		RSHA=$(awk -v f="$ROOTFS" '$2 == f { print $1; exit }' "$SUMS")
 		[ -n "$RSHA" ] || fail "无法取得 rootfs SHA256"
-		if ! grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$WORK/$SCRIPT" || \
+		if [ "$MODE" = fnos ]; then
+			if ! grep -Fq 'P29_SIZE=20971520' "$WORK/$SCRIPT" || ! grep -Fq 'P30_START=35633152' "$WORK/$SCRIPT" || \
+			   ! grep -Fq 'of=/dev/mmcblk0p29' "$WORK/$SCRIPT" || grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$WORK/$SCRIPT"; then
+				task_set verify failed -1 0 0 0 "$SYSNAME Release 布局不匹配（不是 fnOS p29 10GiB/p30 布局）"
+				fail "$SYSNAME 固件与 fnOS GPT 布局不匹配，拒绝安装"
+			fi
+		elif ! grep -Fq 'P29_SIZE=$((N - P29_START - 33))' "$WORK/$SCRIPT" || \
 		   ! grep -Fq 'of=/dev/mmcblk0p29' "$WORK/$SCRIPT" || \
 		   grep -qE 'of=/dev/mmcblk0p(18|27|28)' "$WORK/$SCRIPT"; then
 			task_set verify failed -1 0 0 0 "$SYSNAME Release 布局不匹配（不是 p29 rootfs 布局）"
 			fail "$SYSNAME 固件仍是旧 p28 布局（install-to-emmc.sh 未切到 p29），拒绝安装"
 		fi
-		task_finish verify 0 0 "3 个文件 SHA256 与 p29 布局校验全部通过"
+		task_finish verify 0 0 "3 个文件 SHA256 与目标 GPT 布局校验全部通过"
 
 		set_state running "刷写 p16 内核和 p29 系统（约数分钟，请勿断电）"
 		task_add flash "写入 $SYSNAME" "写 p16 内核与 p29 rootfs，保留 p17/p18/p27"
@@ -2031,7 +2111,7 @@ case "$1" in
 	set-mirror) set_mirror_cmd "$2" || exit $? ;;
 	restore-config) restore_config_cmd "$2" || exit $? ;;
 	gpt)
-		case "$2" in inextos) start_job _gpt inextos "" "" ;; *) echo "用法: fwinstaller gpt inextos"; exit 2 ;; esac ;;
+		case "$2" in inextos|fnos) start_job _gpt "$2" "" "" ;; *) echo "用法: fwinstaller gpt inextos|fnos"; exit 2 ;; esac ;;
 	start)
 		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
 		sys=$(validate_sys_arg "$2") || { echo "错误: 只支持 inextos-mainline、fnos-mainline、imwrt-yes、imwrt-no"; exit 2; }
@@ -2076,5 +2156,5 @@ case "$1" in
 		schedule_reboot
 		echo "设备将在 1 秒后重启并进入槽 $2"
 		;;
-	*) echo "用法: /usr/sbin/fwinstaller {status|quick-status|dashboard|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|fnos|imwrt>|gpt inextos|start <sys> [tag]|start-local <sys> <dir> [tag]|prepare-upload|start-openwrt <file>|start-openwrt-url <url>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
+	*) echo "用法: /usr/sbin/fwinstaller {status|quick-status|dashboard|refresh-tags|tasks|log|history|backups|preflight <sys> [tag]|set-mirror <prefix>|restore-config <inextos|fnos|imwrt>|gpt inextos|fnos|start <sys> [tag]|start-local <sys> <dir> [tag]|prepare-upload|start-openwrt <file>|start-openwrt-url <url>|start-kernel-only [tag]|start-kmod-only <imwrt-yes|imwrt-no> [tag]|reboot|set-slot <0|1>|boot <0|1>}"; exit 1 ;;
 esac

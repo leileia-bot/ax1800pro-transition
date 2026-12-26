@@ -701,6 +701,14 @@ return view.extend({
 				}).catch(function(e) { alertDialog('调用失败', String(e)); });
 			});
 		}
+		function startGptFnos() {
+			runCmd([ 'gpt', 'fnos' ], {
+				title: '写入 fnOS 专用 GPT？',
+				confirmLabel: '写入 fnOS GPT',
+				danger: true,
+				message: '按当前 eMMC 实际容量重写为 fnOS 专用 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载区\n• p29 = 固定 10 GiB fnOS 系统 rootfs\n• p30 = 自动填满剩余空间，作为 fnOS 存储（/vol1）\n\n只写 GPT，不会自动重启；p27～p30 原有数据会失效。写入后请手动重启回到本过渡固件，再安装 fnOS。'
+			});
+		}
 		function startGpt() {
 			runCmd([ 'gpt', 'inextos' ], {
 				title: '写入兼容 GPT？',
@@ -1069,9 +1077,10 @@ return view.extend({
 			setupTitle = E('b', {}, [ '检查 GPT 布局…' ]);
 			setupSub = E('span', {}, [ '' ]);
 			btnGpt = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startGpt }, [ '刷入兼容 GPT' ]);
+			var btnGptFnos = E('button', { 'type': 'button', 'class': 'rcf-btn ghost', 'click': startGptFnos }, [ '写入 fnOS GPT' ]);
 			setupBar = E('section', { 'class': 'rcf-setup-bar', 'aria-live': 'polite' }, [
 				E('div', { 'class': 'rcf-setup-copy' }, [ setupTitle, setupSub ]),
-				btnGpt
+				E('div', { 'class': 'rcf-btn-row' }, [ btnGpt, btnGptFnos ])
 			]);
 			return setupBar;
 		}
