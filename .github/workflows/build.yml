@@ -469,22 +469,13 @@ jobs:
         run: |
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
-          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}，p16 64MiB 槽，保留 BTF/eBPF/KPROBES，供 DaeStudio dae CO-RE 使用）
-          - 定位：双启动槽 B（p17 内核 + p27 rootfs_1）过渡固件；p18 空出留给 IMWrt / 普通固件 rootfs；内置「服务 → 固件安装器」，保留 GPT 分区安装能力：
-          - **配套关系**：本过渡固件与同仓库同批 GPT 模板、双启动 U-Boot 是一套双启动环境，必须成对使用；普通固件通过 U-Boot 刷槽 A（p16+p18），槽 B 只放过渡固件。
-            1) 按实际 eMMC 容量生成并写入兼容 GPT（p1–p26 固定，p27=1GiB 过渡固件，p28=3GiB 下载/kmod；p29 自动填满剩余空间，适配 64G/128G/256G），手动重启后仍进入本固件；
-            2) 选择 iNextOS 主线测试版或 IMWrt WiFi-YES/WiFi-NO 并点击「刷入此版本」。每次安装先格式化 p28 和 p29：
-               - iNextOS：下载并写入 p16 内核和 p29 rootfs（保留 p17/p18/p27），完成后自动把 bootconfig 切回槽 A，p28 工作区清理，手动重启；
-               - IMWrt：下载 sysupgrade 与同批 kmod，解压 kmod 到 /mnt/mmcblk0p28/（覆盖旧 packages/），解出 sysupgrade 里的 kernel/root 直接写入 p16 内核和 p18 rootfs，再切回槽 A 并自动重启；p29 保持空数据盘，p27 过渡固件保留。
-          - 固件安装器（Bootdeck 控制台）：改为「系统安装 / 启动与槽位 / 维护与日志」三页；顶部四项仪表显示当前槽、GPT、内核与 eMMC 健康；系统卡片区分 iNextOS / IMWrt WiFi-YES / WiFi-NO / 普通 OpenWrt；槽 A/B 独立卡片支持切槽重启与固定默认槽；执行任务时底部常驻进度 Dock，格式化、逐文件下载、校验、解压与刷写逐步显示进度，下载实时显示百分比、大小、速度与耗时，原始日志折叠保留。
-          - 普通 OpenWrt / ImmortalWrt 安装：支持标准 sysupgrade tar 与 QCA factory.bin（自动解析 FIT 内核与 squashfs 偏移直接写 p16 + p18）；p29 无文件系统时自动准备 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载。
-          - 过渡固件启动后由 p29-automount 自动挂载已有有效文件系统的 p29 数据盘；p29 仍为 raw 时跳过，不自动格式化。
-          - 仅支持 iNextOS 主线测试版与 IMWrt（WiFi-YES / WiFi-NO）；旧稳定版/快照版与 fnOS 已停止维护并移除入口。
-          - 主题：自研 **Bootdeck** 恢复主题（luci-theme-bootdeck）：深色引导台外观、移动端抽屉 + 底部快捷栏、顶栏实时启动槽状态、登录页与通用 LuCI 控件适配；告别第三方 Vantage，构建不再从上游覆盖主题。无线：ath11k + wpad-openssl，WiFi 默认开启（5G CN ch36 HE80 / 2.4G CN ch1 HE20 由首启脚本落参）。
-          - 代理面板：DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} 面板 + dae v${PLUGIN_DAE_VERSION} 数据面 + geoip/geosite），端口 :2023；未安装 OpenClash。
-          - 仓库分工：本工作流只构建过渡固件；双启动 U-Boot 由 build-uboot 单独发布，GPT 模板/fwgpt 工具由 build-gpt 单独发布。U-Boot 与 GPT 工作流均无定时任务，不参与每月 1 日自动构建。
-          - 每月 1 日北京时间 08:00 自动重编本过渡固件：拉取最新 OpenWrt 25.12 源码与插件 Release；发布页 / Tag / 工作流记录按家族仅保留最新一条。
-          - 管理地址 http://192.168.1.1，默认 root 空密码；U-Boot Web 刷 transition-ax1800pro-factory.bin，sysupgrade.bin 用于过渡固件内部升级。"
+
+          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}），槽 B 过渡固件（p17 + p27），保留 p18/p28/p29 分区布局。
+          - 配套：必须与本仓库同批 GPT 模板、双启动 U-Boot 成对使用；刷写与回退步骤见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。
+          - 内置固件安装器：支持 iNextOS 主线测试版、IMWrt WiFi-YES/WiFi-NO、普通 OpenWrt/ImmortalWrt；提供安装前预检、切槽校验、配置备份恢复与安装历史。
+          - 内置 Bootdeck 主题、p29 自动挂载；代理面板 DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} + dae v${PLUGIN_DAE_VERSION}，端口 :2023）。
+          - 管理地址 http://192.168.1.1，默认 root 空密码；U-Boot Web 刷 transition-ax1800pro-factory.bin，sysupgrade.bin 用于过渡固件内部升级。
+          - 详细界面与维护记录见 [CHANGELOG.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/CHANGELOG.md)。"
           gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "AX1800 Pro Transition $RELEASE_TAG" \

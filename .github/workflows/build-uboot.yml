@@ -178,23 +178,12 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ60xx）双启动 U-Boot（Web failsafe）
 
-          - 上游：\`${UBOOT_REPO}\` @ \`${UBOOT_COMMIT}\`，应用 \`uboot/patches/0001-failsafe-dual-boot-slot.patch\` + \`uboot/patches/0002-reset-key-led-recovery.patch\`，并追加 \`uboot-web-ui-layout.css\` / 覆盖 \`uboot-web-ui-bootslot.js\`
-          - **复位键 + LED 恢复入口（不读秒、不永久改 BOOTCONFIG）**：上电/重启时按住复位键——蓝灯慢闪（每 500ms 亮灭切换）时松手 = 本次临时尝试槽 B 过渡固件（p17 内核 + p27 rootfs）；继续按住约 4 秒直到红灯常亮 = 无条件进入 Web failsafe。槽 B 启动前自动校验 p17 FIT/uImage 与 p27 squashfs/ext4，校验失败红灯快闪 3 次后自动进入 Web failsafe；过渡固件能启动但卡死时，按住复位到红灯常亮即可回到 U-Boot。本次槽 B 只通过内存环境变量 \`boot_slot_override=1\` 生效，不写 eMMC、不 saveenv，失败/进入 failsafe 自动清除。
-          - 指示灯语义：Web failsafe 空闲 = 红灯常亮；固件上传/处理中 = 蓝灯常亮；上传/校验成功 = 绿灯常亮；失败 = 红灯常亮；槽 B 预检失败 = 红灯快闪 3 次后常亮。
-          - **Web failsafe 重排版**：新增顶部状态栏与深色侧栏；系统信息改为 12 列仪表盘（设备信息 / 存储信息并排双卡、双启动卡片、分区表通栏）；固件上传改为左 8 / 右 4 工作台布局（上传卡 + 警告侧栏）；「U-Boot 双启动」卡片重构为槽 A/B 双选项卡 + 当前槽高亮 + 刷写目标区块；保留原有所有功能与接口。
-          - **必须与 GPT 成对使用（二者是一套的）**：本 U-Boot 按 p29 索引适配当前 \`gpt-ax1800pro-*\` 布局（p18 rootfs / p27 rootfs_1 1GiB / p28 UserData 3GiB / p29 自适应）；不要配旧 GPT 或旧版 U-Boot，更新 GPT 时必须同步更新 U-Boot。
-          - 新增 Web failsafe「U-Boot 双启动」卡片：
-            1) 显示当前启动槽，可切换槽 A（p16）/ 槽 B（p17）；
-            2) 固件刷写页可选目标槽：槽 A 写 \`0:HLOS\`+\`rootfs\` 并 \`bootconfig set firmware 0\`；槽 B 写 \`0:HLOS_1\`+\`rootfs_1\` 并 \`bootconfig set firmware 1\`；
-            3) 槽 A（p16+p18）给普通固件 / IMWrt，槽 B（p17+p27）专供过渡固件；页面已加用途说明。槽 B 自动拒绝 JDCloud 官方多分区固件，普通固件请选槽 A；
-            4) BOOTCONFIG 损坏/缺失或缺条目时，切槽和刷写固件会自动初始化并同步主/备 bootconfig；bootipq 在 SMEM 无效时回退读取 eMMC 主/备 BOOTCONFIG（主损坏自动从备恢复）；分区缺失、rootfs 解析失败或内核无效等任意启动错误统一进入 Web failsafe；
-            5) 刷 U-Boot 同时更新 APPSBL 与 APPSBL_1（SBL 任选其一启动都运行新代码）；修复槽 A bootargs 写只读字符串越界，并保证传入 rootfsname + root=PARTUUID；
-            6) GPT 上传自动按本机 eMMC 实际容量适配：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA，同步修正保护性 MBR，并同时写入主 GPT（LBA0–33）与盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
-          - 体积：\`${ORIG_SIZE}\` 字节（未填充），槽位 \`655360\` 字节（640KiB），余量 \`$((655360 - ORIG_SIZE))\` 字节。
-          - 注意：上传的 GPT 必须是 p29 位于分区表第 29 项（索引 28）的 ax1800pro-transition 布局模板；U-Boot 会按实际 eMMC 容量重新计算 p29 结束扇区并补齐主/备 GPT，不再需要按容量预先准备不同文件。
-          - 槽位：槽 A = \`0:HLOS\`（p16）+ \`rootfs\`（p18，普通固件/IMWrt）；槽 B = \`0:HLOS_1\`（p17）+ \`rootfs_1\`（p27，过渡固件）。
-          - 刷入 U-Boot：Web failsafe → U-Boot 页面刷入本 Release 的 \`.bin\`（同时写 APPSBL/APPSBL_1）；刷写期间勿断电。
-          - 仅适配 jdcloud_re-ss-01（IPQ60xx），非该机型勿刷。"
+          - 复位键 + LED 恢复入口：按住复位键上电，蓝灯慢闪松手 = 临时尝试槽 B（p17+p27，不写 BOOTCONFIG）；继续按住约 4 秒至红灯常亮 = 进入 Web failsafe；槽 B 预检失败红灯快闪 3 次后回 Web failsafe。
+          - 指示灯：空闲红灯常亮；上传/处理中蓝灯常亮；成功绿灯常亮；失败红灯常亮。
+          - Web failsafe：槽 A/B 双启动卡片、目标槽刷写选择、GPT 按本机 eMMC 容量自动适配并同写主/备 GPT（兼容 64G/128G/256G）；槽 A 给普通固件/IMWrt，槽 B 仅给过渡固件。
+          - 必须与同批 \`gpt-ax1800pro-*\` 布局成对使用；更新 GPT 时同步更新 U-Boot。刷入 U-Boot 同时写 APPSBL/APPSBL_1，刷写期间勿断电。
+          - 槽位：槽 A = \`0:HLOS\`（p16）+ \`rootfs\`（p18）；槽 B = \`0:HLOS_1\`（p17）+ \`rootfs_1\`（p27）。体积：\`${ORIG_SIZE}\` 字节（槽位 655360 字节）。
+          - 仅适配 jdcloud_re-ss-01（IPQ60xx）；详细说明见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。"
           gh release create "${RELEASE_TAG}" release/* \
             --repo "${GITHUB_REPOSITORY}" \
             --title "AX1800 Pro Dual-Boot U-Boot ${BUILD_TS}" \
