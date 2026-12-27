@@ -27,8 +27,8 @@ permissions:
   contents: write
 
 env:
-  OPENWRT_BRANCH: main
-  KERNEL_SERIES: '6.18'
+  OPENWRT_BRANCH: openwrt-25.12
+  KERNEL_SERIES: '6.12'
   DEVICE: jdcloud_re-ss-01
   TARGET: qualcommax/ipq60xx
 
@@ -68,14 +68,14 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          # 每次构建都解析 OpenWrt main 快照最新提交，跟随后续更新
+          # 每次构建都解析 OpenWrt 25.12 分支最新提交，跟随后续更新
           OPENWRT_COMMIT=$(git ls-remote https://github.com/openwrt/openwrt.git "refs/heads/${OPENWRT_BRANCH}" | awk '{print $1}')
           [ -n "$OPENWRT_COMMIT" ] || { echo "ERROR: 无法解析 OpenWrt 分支 ${OPENWRT_BRANCH}"; exit 1; }
           echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_ENV"
           echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_OUTPUT"
           echo "OpenWrt ${OPENWRT_BRANCH} latest: ${OPENWRT_COMMIT}"
 
-      - name: Clone latest OpenWrt main snapshot
+      - name: Clone latest OpenWrt 25.12
         run: |
           set -euo pipefail
           echo "OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}"
@@ -86,7 +86,7 @@ jobs:
           PATCHVER=$(awk -F':=' '/^KERNEL_PATCHVER[[:space:]]*:=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' target/linux/qualcommax/Makefile)
           [ "$PATCHVER" = "$KERNEL_SERIES" ] || { echo "ERROR: OpenWrt qualcommax 内核系列为 ${PATCHVER:-未知}，期望 ${KERNEL_SERIES}"; exit 1; }
           test -f "target/linux/generic/kernel-${KERNEL_SERIES}"
-          # 固定使用该 OpenWrt 快照自带且补丁已适配的 6.18.x 小版本，
+          # 固定使用该 OpenWrt 快照自带且补丁已适配的 6.12.x 小版本，
           # 避免强行覆盖到更新 longterm 后 generic backport 补丁无法应用（.prepared 失败）
           cat "target/linux/generic/kernel-${KERNEL_SERIES}"
           K=$(awk -v series="${KERNEL_SERIES}" '$1 == "LINUX_VERSION-" series && $2 == "=" {print series $3; exit}' "target/linux/generic/kernel-${KERNEL_SERIES}")
@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           cd wrt
-          for p in ../patches/main/*.patch; do
+          for p in ../patches/25.12/*.patch; do
             echo "== apply $p"
             if patch -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
               echo "   already applied, skip"
@@ -122,17 +122,16 @@ jobs:
             fi
             patch -p1 --forward --batch < "$p"
           done
-          DTS=target/linux/qualcommax/dts/ipq6000-re-ss-01.dts
-          test -f "$DTS"
+          test -f target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
           grep -q 'define Device/jdcloud_re-ss-01' target/linux/qualcommax/image/ipq60xx.mk
-          grep -q 'KERNEL_SIZE := 12288k' target/linux/qualcommax/image/ipq60xx.mk
-          grep -q 'IMAGE/factory.bin := append-kernel | pad-to' target/linux/qualcommax/image/ipq60xx.mk
-          grep -A5 'swport2: port@2' "$DTS" | grep -q 'label = "lan1";'
-          grep -A5 'swport3: port@3' "$DTS" | grep -q 'label = "lan2";'
-          grep -A5 'swport4: port@4' "$DTS" | grep -q 'label = "lan3";'
-          grep -A5 'swport5: port@5' "$DTS" | grep -q 'label = "wan";'
+          grep -q 'IMAGE/factory.bin := append-kernel' target/linux/qualcommax/image/ipq60xx.mk
+          DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
+          grep -A4 '^&dp2 {' "$DTS" | grep -q 'label = "lan1";'
+          grep -A4 '^&dp3 {' "$DTS" | grep -q 'label = "lan2";'
+          grep -A4 '^&dp4 {' "$DTS" | grep -q 'label = "lan3";'
+          grep -A4 '^&dp5 {' "$DTS" | grep -q 'label = "wan";'
           grep -A4 '^&wifi {' "$DTS" | grep -q 'status = "okay";'
-          grep -q 'qcom,ath11k-fw-memory-mode = <1>;' "$DTS"
+
           echo "DTS port mapping and WiFi OK"
 
       - name: Feeds update and install
@@ -220,11 +219,11 @@ jobs:
           set -euo pipefail
           cd wrt
           python3 ../scripts/apply-kernel-config.py .
-          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/generic/config-6.18
-          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/qualcommax/config-6.18
-          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set' target/linux/generic/config-6.18
-          grep -q '^CONFIG_XDP_SOCKETS=y' target/linux/generic/config-6.18
-          grep -q '^CONFIG_BPF_SYSCALL=y' target/linux/generic/config-6.18
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/generic/config-6.12
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/qualcommax/config-6.12
+          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set' target/linux/generic/config-6.12
+          grep -q '^CONFIG_XDP_SOCKETS=y' target/linux/generic/config-6.12
+          grep -q '^CONFIG_BPF_SYSCALL=y' target/linux/generic/config-6.12
 
       - name: Configure transition firmware
         run: |

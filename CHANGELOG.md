@@ -2,6 +2,11 @@
 
 本文件集中记录 `ax1800pro-transition` 的界面增强、固件安装器功能改动与维护记录；当前刷机流程与使用说明见 [README.md](README.md)。
 
+## 过渡固件内核回退：OpenWrt 25.12 / Linux 6.12.122
+
+- **原因**：过渡固件作为恢复与安装入口，优先选择稳定分支；OpenWrt `main` 的 6.18.68 快照内核继续保留为实验方向，不作为唯一过渡版本。
+- **改动**：`OPENWRT_BRANCH` 切回 `openwrt-25.12`、`KERNEL_SERIES` 改为 `6.12`；恢复 `patches/25.12/` 亚瑟 DTS/网络/caldata 与 bridge pending 补丁；`apply-kernel-config.py` 与 CI 校验改回 `config-6.12`；内核版本跟随 25.12 分支当前 **6.12.122**。
+
 ## 过渡固件构建修复：内核跟随 OpenWrt 快照固定小版本
 
 - **修复 toolchain/kernel-headers `.prepared` 失败**：此前 workflow 每次把 OpenWrt `main` 快照的 6.18.68 强行覆盖为 kernel.org 最新 6.18.71，导致 `target/linux/generic/backport-6.18` 中 11 个补丁无法应用到 6.18.71（`booke_wdt`、`orion_wdt`、`u-boot-env`、`xhci` 等上下文已变化），`Host/Prepare` 阶段直接失败。
