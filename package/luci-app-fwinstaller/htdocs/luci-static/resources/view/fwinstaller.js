@@ -535,7 +535,7 @@ return view.extend({
 			node.title.textContent = t.title || '任务';
 
 			if (state === 'running') {
-				node.right.textContent = (pct >= 0 ? Math.floor(clamped) + '%' : '进行中') + (durText ? ' · ' + durText : '');
+				node.right.textContent = pct >= 0 ? Math.floor(clamped) + '%' : '进行中';
 				if (pct < 0) {
 					node.track.classList.add('is-indet');
 					node.fill.style.width = '100%';
@@ -558,11 +558,11 @@ return view.extend({
 				if (t.total > 0) {
 					metaParts.push('已下载 ' + fmtBytes(t.bytes) + ' / ' + fmtBytes(t.total));
 					if (t.speed > 0) metaParts.push(fmtSpeed(t.speed));
-					if (t.speed > 0 && t.total > t.bytes) metaParts.push('预计剩余 ' + fmtDuration((t.total - t.bytes) / t.speed));
 				} else if (t.bytes > 0) {
 					metaParts.push('已下载 ' + fmtBytes(t.bytes));
 					if (t.speed > 0) metaParts.push(fmtSpeed(t.speed));
 				}
+				if (metaParts.length && durText) metaParts.push('已用时 ' + durText);
 			} else if (state === 'done') {
 				if (t.total > 0) metaParts.push('大小 ' + fmtBytes(t.total));
 				else if (t.bytes > 0) metaParts.push('大小 ' + fmtBytes(t.bytes));
@@ -1299,7 +1299,7 @@ return view.extend({
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS 与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS 与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/已用时；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
 				])
 			]);
 

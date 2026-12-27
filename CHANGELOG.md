@@ -9,6 +9,7 @@
 - **GPT 写入前卸载 p30**：`fwinstaller gpt` 重写 GPT 前除 p28/p29 外也尝试卸载 p30，避免 fnOS 布局下 p30 被占用导致写入失败；槽 A/B 卡片数据容量随状态刷新更新。
 - **安装文案与实际顺序对齐**：iNextOS/fnOS/IMWrt/普通 OpenWrt 的卡片与确认弹窗统一改为实际顺序——先格式化 p28 并挂载，再备份旧配置到 p28，再格式化 p29（fnOS 还格式化 p30）；明确普通 OpenWrt 的 p29 由用户手动挂载，IMWrt 由目标系统首次启动自动挂载；fnOS 确认弹窗与卡片补上 p30 格式化与 `/vol1` 存储说明。
 - **说明更贴切**：用户可见的“fnOS 半成品”统一改为“fnOS 主线测试版”，并去掉名称后缀“（实验性）”；fnOS 卡片徽标由“实验性”改为与 iNextOS 一致的“主线测试”；README、`uboot/README.md` 与 Release 说明补全 fnOS 相关布局、GPT/U-Boot 适配边界、默认 WiFi 与旧 Release 默认值差异提示；场景 B 更正为在 U-Boot Web failsafe 槽 B 更新过渡固件（Web 内标准升级入口已被 Bootdeck 禁用），并移除过时的“sysupgrade.bin 用于内部升级”说明。
+- **进度时间显示**：执行进度卡片的下载任务去掉“预计剩余（ETA）”，改为显示当前任务已用时；右上角运行中只保留百分比，避免重复。
 - **构建门禁**：增加 fnOS 系统识别、p30 展示、无“半成品”旧称谓、fnOS p30 格式化/槽位文案检查。
 ## Bootdeck 主题与界面记录
 
