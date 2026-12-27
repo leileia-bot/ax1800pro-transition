@@ -94,9 +94,11 @@ jobs:
             "${KERNEL_SERIES}".*) ;;
             *) echo "ERROR: 无法从 target/linux/generic/kernel-${KERNEL_SERIES} 解析 ${KERNEL_SERIES}.x 内核版本: ${K:-空}"; exit 1 ;;
           esac
+          export KERNEL_VERSION="$K"
+          export KERNEL_URL="https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${K}.tar.xz"
           echo "KERNEL_VERSION=$K" >> "$GITHUB_ENV"
           echo "KERNEL_VERSION=$K" >> "$GITHUB_OUTPUT"
-          echo "KERNEL_URL=https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${K}.tar.xz" >> "$GITHUB_ENV"
+          echo "KERNEL_URL=$KERNEL_URL" >> "$GITHUB_ENV"
           echo "Resolved kernel: $K（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT} 适配版本）"
           echo "$OPENWRT_COMMIT" > ../openwrt-commit.txt
           {
