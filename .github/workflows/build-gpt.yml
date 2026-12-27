@@ -105,7 +105,7 @@ jobs:
           - **兼容 GPT（iNextOS / IMWrt 用）**：模板 \`gpt-inextos-template.bin\`，布局说明 \`gpt-layout.txt\`；p29 按实际 eMMC 容量自适应填满剩余空间。
           - **fnOS 专用 GPT（fnOS 用）**：模板 \`gpt-fnos-template.bin\`，布局说明 \`gpt-fnos-layout.txt\`；p29 固定 10GiB 作为系统 rootfs，p30 按实际 eMMC 容量自适应填满剩余空间作为 fnOS 存储（/vol1）。
           - 两套模板不要混用：普通固件/iNextOS/IMWrt 用兼容模板，fnOS 只能用 fnOS 专用模板；在过渡固件安装器的 GPT 卡片中切换后需重启。
-          - 统一 \`fwgpt\` 自动识别两种模板布局，支持 \`adjust\` 按容量重算主/备 GPT 与 \`bootslot <0|1>\` 切换启动槽；发布 \`fwgpt-linux-x86_64\` 与可按装到设备的静态 \`fwgpt-linux-aarch64\`。已校验 GPT 头部 CRC、条目 CRC、p1–p28 不变、p29/p30 边界及 bootslot 回归，详见 \`gpt-validate.txt\`。过渡固件安装器内置两套模板并使用同一 \`fwgpt\`，不再依赖 fnOS Release。
+          - 统一 \`fwgpt\` 自动识别两种模板布局，支持 \`adjust\` 按容量重算主/备 GPT 与 \`bootslot <0|1>\` 切换启动槽；发布 \`fwgpt-linux-x86_64\` 与安装到设备的静态 \`fwgpt-linux-aarch64\`。已校验 GPT 头部 CRC、条目 CRC、p1–p28 不变、p29/p30 边界及 bootslot 回归，详见 \`gpt-validate.txt\`。过渡固件安装器内置两套模板并使用同一 \`fwgpt\`，不再依赖 fnOS Release。
           - 详细刷写流程见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。"
           gh release create "${RELEASE_TAG}" release/* \
             --repo "${GITHUB_REPOSITORY}" \
