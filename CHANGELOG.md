@@ -2,6 +2,11 @@
 
 本文件集中记录 `ax1800pro-transition` 的界面增强、固件安装器功能改动与维护记录；当前刷机流程与使用说明见 [README.md](README.md)。
 
+## 过渡固件构建修复：内核跟随 OpenWrt 快照固定小版本
+
+- **修复 toolchain/kernel-headers `.prepared` 失败**：此前 workflow 每次把 OpenWrt `main` 快照的 6.18.68 强行覆盖为 kernel.org 最新 6.18.71，导致 `target/linux/generic/backport-6.18` 中 11 个补丁无法应用到 6.18.71（`booke_wdt`、`orion_wdt`、`u-boot-env`、`xhci` 等上下文已变化），`Host/Prepare` 阶段直接失败。
+- **修复方式**：不再下载/覆盖上游 `target/linux/generic/kernel-6.18`，直接读取并使用当前 OpenWrt 快照自带且补丁已适配的 6.18.x 小版本（本次为 6.18.68）；保留 BTF/eBPF 配置与强制 SHA256 下载校验。已在本地用 6.18.68 源码验证 generic backport/pending/hack 与 qualcommax 补丁全部应用成功，6.18.71 则复现 11 个 backport 补丁失败。
+
 
 ## 固件安装器 1.4.4：四仓库一致性核查与说明修正
 
