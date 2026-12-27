@@ -42,3 +42,5 @@
 - **局部升级**：iNextOS「仅更新内核 + 模块」先从 `sha256sums.txt` 解析模块包名并下载 kernel/模块包、覆盖 p16 与 p29 的 `lib/modules/`（保留 `/etc` 与其他 rootfs 文件）并切回槽 A；IMWrt「仅更新 kmod」只重刷 p28/packages，不改系统分区、不重启。
 - **eMMC 健康检查**：状态栏与预检输出 eMMC `life_time` / `pre_eol_info` 及 dmesg 中 mmc/IO 报错计数。
 - 不提供“一键连续 GPT→重启→目标固件”自动链；每步仍由用户确认并手动重启。
+
+- **Bootdeck 外观/状态页修复**：状态页内存/存储进度条补回可见数值（读取 `title` 显示在条下方）；浅色模式下侧边栏、导航卡片与底部操作跟随浅色主题，不再保留深色 rail。

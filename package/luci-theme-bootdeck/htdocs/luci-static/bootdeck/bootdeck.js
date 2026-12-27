@@ -109,6 +109,43 @@
 		new MutationObserver(function () { rewriteLoading(view); }).observe(view, { childList: true, subtree: true, characterData: true });
 	}
 
+	function enhanceProgressbars(rootNode) {
+		if (!rootNode || !rootNode.querySelectorAll) return;
+		var bars = rootNode.querySelectorAll('#maincontent .cbi-progressbar[title]');
+		Array.prototype.forEach.call(bars, function (bar) {
+			var txt = (bar.getAttribute('title') || '').trim();
+			if (!txt) return;
+			var parent = bar.parentNode;
+			if (!parent) return;
+			if (parent.classList) parent.classList.add('bd-progress-cell');
+			var next = bar.nextElementSibling;
+			if (next && next.classList && next.classList.contains('bd-progress-text')) {
+				if (next.textContent !== txt) next.textContent = txt;
+				return;
+			}
+			var span = document.createElement('div');
+			span.className = 'bd-progress-text';
+			span.textContent = txt;
+			parent.insertBefore(span, bar.nextSibling);
+		});
+	}
+
+	function bindProgressText() {
+		enhanceProgressbars(document);
+		if (!window.MutationObserver) return;
+		var view = document.getElementById('view') || document.body;
+		if (!view) return;
+		var pending = false;
+		new MutationObserver(function () {
+			if (pending) return;
+			pending = true;
+			(window.requestAnimationFrame || function (fn) { setTimeout(fn, 30); })(function () {
+				pending = false;
+				enhanceProgressbars(document);
+			});
+		}).observe(view, { childList: true, subtree: true, attributes: true, attributeFilter: [ 'title' ] });
+	}
+
 	function isFlashPage() {
 		var path = (window.location && window.location.pathname) || '';
 		return /\/admin\/system\/flash(?:\/|$)/.test(path);
@@ -182,6 +219,7 @@
 		bindDrawer();
 		bindBottomNav();
 		bindLoadingText();
+		bindProgressText();
 		bindFlashGuard();
 	}
 
