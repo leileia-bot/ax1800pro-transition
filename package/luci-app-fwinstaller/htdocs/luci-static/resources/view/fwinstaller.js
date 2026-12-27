@@ -172,7 +172,8 @@ return view.extend({
 		/* ------------------------------------------------------------ refs */
 		var statusEl, stepEl, refreshBtn, btnRefreshTags;
 		var slotMetricValue, slotMetricSub, layoutMetricValue, layoutMetricSub, layoutMetricBox, kernelMetricValue, emmcMetricValue, emmcMetricSub, emmcMetricBox, slotValidityEl;
-		var setupBar, setupTitle, setupSub, btnGpt;
+		var setupBar, setupTitle, setupSub, setupBadge, setupCard, btnGpt;
+		var fnosSetupTitle, fnosSetupSub, fnosSetupBadge, fnosSetupCard, btnGptFnos;
 		var slotAEl, slotBEl;
 		var btnBootA, btnBootB, btnPinA, btnPinB, btnReboot;
 		var emptyEl, resultEl, taskListEl, preflightEl, logEl, logDetails, progressStatusEl;
@@ -196,6 +197,7 @@ return view.extend({
 		var dockDismissed = false;
 		var preflightButtons = [];
 		var preflightBusy = false;
+		var gptPending = null;
 
 		/* ------------------------------------------------------------ modal */
 		function confirmDialog(opts) {
@@ -338,7 +340,9 @@ return view.extend({
 			st = lastStatus;
 			var state = st.state || 'idle';
 			var busy = (st.running === '1') || state === 'starting' || state === 'running';
-			var ready = st.layout === 'legacy';
+			var legacyOk = st.layout === 'legacy';
+			var fnosOk = st.layout === 'fnos';
+			var layoutKnown = legacyOk || fnosOk;
 			var slot = st.slot_current || 'unknown';
 			slotOk.a = st.slot_a_ok !== '0';
 			slotOk.b = st.slot_b_ok !== '0';
@@ -357,16 +361,20 @@ return view.extend({
 			if (slotMetricSub) slotMetricSub.textContent = slotDetail(slot);
 			if (kernelMetricValue) kernelMetricValue.textContent = st.kernel || '未知';
 			if (layoutMetricValue) {
-				layoutMetricValue.textContent = ready ? '兼容布局' : '未识别';
-				layoutMetricValue.classList.toggle('rcf-good', ready);
-				layoutMetricValue.classList.toggle('rcf-warn', !ready);
+				layoutMetricValue.textContent = legacyOk ? '兼容布局' : (fnosOk ? 'fnOS 专用布局' : '未识别');
+				layoutMetricValue.classList.toggle('rcf-good', layoutKnown);
+				layoutMetricValue.classList.toggle('rcf-warn', !layoutKnown);
 			}
 			if (layoutMetricSub) {
-				layoutMetricSub.textContent = ready
-					? 'p27 1 GiB · p28 3 GiB · p29 ' + (st.p29_gib || '?') + ' GiB'
-					: '需要先写入兼容 GPT 布局';
+				if (legacyOk) {
+					layoutMetricSub.textContent = 'p27 1 GiB · p28 3 GiB · p29 ' + (st.p29_gib || '?') + ' GiB';
+				} else if (fnosOk) {
+					layoutMetricSub.textContent = 'p27 1 GiB · p28 3 GiB · p29 10 GiB 系统 · p30 ' + (st.p30_gib || '?') + ' GiB 存储';
+				} else {
+					layoutMetricSub.textContent = '需要先写入兼容 GPT 或 fnOS GPT 布局';
+				}
 			}
-			if (layoutMetricBox) layoutMetricBox.classList.toggle('rcf-metric-warn', !ready);
+			if (layoutMetricBox) layoutMetricBox.classList.toggle('rcf-metric-warn', !layoutKnown);
 			if (emmcMetricValue && emmcMetricSub) {
 				var em = parseEmmc(st.emmc_health);
 				var lifeTxt = LIFE_LABELS[em.life] || null;
@@ -382,18 +390,43 @@ return view.extend({
 				emmcMetricSub.textContent = subParts.join(' · ');
 			}
 
-			/* setup bar: initialise or rewrite GPT */
+			/* setup deck: compatible GPT / fnOS GPT layout cards */
 			if (setupBar && setupTitle && setupSub && btnGpt) {
-				if (ready) {
-					setupTitle.textContent = 'GPT 兼容布局已就绪';
-					setupSub.textContent = 'p27 过渡 1 GiB · p28 下载区 3 GiB · p29 数据盘 ' + (st.p29_gib || '?') + ' GiB。仅首次迁移或分区异常时需要重写。';
+				if (legacyOk) {
+					setupTitle.textContent = '兼容 GPT 已就绪';
+					setupSub.textContent = 'p27 过渡 1 GiB · p28 下载区 3 GiB · p29 数据盘 ' + (st.p29_gib || '?') + ' GiB。适用于 iNextOS、IMWrt 与普通 OpenWrt。';
 					btnGpt.textContent = '重写兼容 GPT';
 					btnGpt.className = 'rcf-btn ghost';
+					if (setupBadge) { setupBadge.textContent = '当前布局'; setupBadge.className = 'rcf-badge teal'; }
+					if (setupCard) { setupCard.classList.add('is-current'); setupCard.classList.remove('is-muted'); }
 				} else {
-					setupTitle.textContent = '第一步：初始化 GPT 布局';
-					setupSub.textContent = '当前未识别到兼容 GPT。先写入 p27/p28/p29 布局，手动重启回到本过渡固件后，再安装目标系统。';
-					btnGpt.textContent = '刷入兼容 GPT';
-					btnGpt.className = 'rcf-btn primary';
+					setupTitle.textContent = fnosOk ? '兼容 GPT 未切换' : '兼容 GPT 布局';
+					setupSub.textContent = fnosOk
+						? '当前为 fnOS 布局。安装 iNextOS、IMWrt 或普通 OpenWrt 前需先切回兼容 GPT 并重启。'
+						: 'p27 1 GiB 过渡 · p28 3 GiB 数据区 · p29 自动填满剩余空间。写入后需重启回到过渡固件再安装。';
+					btnGpt.textContent = fnosOk ? '切换到兼容 GPT' : '刷入兼容 GPT';
+					btnGpt.className = fnosOk ? 'rcf-btn' : 'rcf-btn primary';
+					if (setupBadge) { setupBadge.textContent = fnosOk ? '需切换' : '未初始化'; setupBadge.className = 'rcf-badge ' + (fnosOk ? 'plain' : 'amber'); }
+					if (setupCard) { setupCard.classList.remove('is-current'); setupCard.classList.toggle('is-muted', fnosOk); }
+				}
+			}
+			if (fnosSetupCard && fnosSetupTitle && fnosSetupSub && btnGptFnos) {
+				if (fnosOk) {
+					fnosSetupTitle.textContent = 'fnOS GPT 已就绪';
+					fnosSetupSub.textContent = 'p27 过渡 1 GiB · p28 下载区 3 GiB · p29 ' + (st.p29_gib || '10.00') + ' GiB 系统 · p30 ' + (st.p30_gib || '?') + ' GiB 存储（/vol1）。';
+					btnGptFnos.textContent = '重写 fnOS GPT';
+					btnGptFnos.className = 'rcf-btn ghost';
+					if (fnosSetupBadge) { fnosSetupBadge.textContent = '当前布局'; fnosSetupBadge.className = 'rcf-badge blue'; }
+					fnosSetupCard.classList.add('is-current');
+					fnosSetupCard.classList.remove('is-muted');
+				} else {
+					fnosSetupTitle.textContent = 'fnOS 专用 GPT 布局';
+					fnosSetupSub.textContent = 'p29 固定 10 GiB 作为 fnOS 系统 rootfs，p30 使用剩余空间作为 /vol1 存储。写入后需重启回到过渡固件，再安装 fnOS。';
+					btnGptFnos.textContent = '刷入 fnOS GPT';
+					btnGptFnos.className = legacyOk ? 'rcf-btn primary' : 'rcf-btn';
+					if (fnosSetupBadge) { fnosSetupBadge.textContent = legacyOk ? '可切换' : '未初始化'; fnosSetupBadge.className = 'rcf-badge ' + (legacyOk ? 'blue' : 'amber'); }
+					fnosSetupCard.classList.remove('is-current');
+					fnosSetupCard.classList.toggle('is-muted', !legacyOk);
 				}
 			}
 
@@ -403,7 +436,7 @@ return view.extend({
 				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip ' + (slotOk.a ? 'ok' : 'bad') }, [ '槽 A ' + (slotOk.a ? '可启动' : '校验失败') ]));
 				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip ' + (slotOk.b ? 'ok' : 'bad') }, [ '槽 B ' + (slotOk.b ? '可启动' : '校验失败') ]));
 				if (slot === 'A' || slot === 'B') slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip info' }, [ '当前运行：' + slotLabel(slot) ]));
-				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain ' + (ready ? 'ok' : 'warn') }, [ ready ? 'GPT 已匹配' : 'GPT 未初始化' ]));
+				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain ' + (layoutKnown ? 'ok' : 'warn') }, [ layoutKnown ? (legacyOk ? '兼容 GPT' : 'fnOS GPT') : 'GPT 未初始化' ]));
 				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain' + (state === 'failed' ? ' bad' : '') }, [ state === 'failed' ? '上次任务失败' : (busy ? '任务执行中' : '安装器空闲') ]));
 			}
 
@@ -434,12 +467,14 @@ return view.extend({
 			if (mirrorInput && mirrorInput.dataset.edited !== '1' && st.mirror !== undefined) mirrorInput.value = st.mirror || '';
 
 			/* buttons */
-			var installDisabled = busy || !ready;
+			var installDisabled = busy || !legacyOk;
+			var fnosInstallDisabled = busy || !fnosOk;
 			if (refreshBtn) refreshBtn.disabled = busy;
 			if (btnRefreshTags) btnRefreshTags.disabled = busy;
 			if (btnGpt) btnGpt.disabled = busy;
+			if (btnGptFnos) btnGptFnos.disabled = busy;
 			if (btnInxMainlineFw) btnInxMainlineFw.disabled = installDisabled;
-			if (btnFnosMainlineFw) btnFnosMainlineFw.disabled = installDisabled;
+			if (btnFnosMainlineFw) btnFnosMainlineFw.disabled = fnosInstallDisabled;
 			if (btnImwrtYesFw) btnImwrtYesFw.disabled = installDisabled;
 			if (btnImwrtNoFw) btnImwrtNoFw.disabled = installDisabled;
 			if (btnOpenwrtUpload) btnOpenwrtUpload.disabled = installDisabled;
@@ -451,7 +486,7 @@ return view.extend({
 			if (btnPinB) btnPinB.disabled = busy || !slotOk.b;
 			if (btnReboot) btnReboot.disabled = busy;
 			if (btnRestoreInx) btnRestoreInx.disabled = installDisabled;
-			if (btnRestoreFnos) btnRestoreFnos.disabled = installDisabled;
+			if (btnRestoreFnos) btnRestoreFnos.disabled = fnosInstallDisabled;
 			if (btnRestoreImwrt) btnRestoreImwrt.disabled = installDisabled;
 			if (btnSaveMirror) btnSaveMirror.disabled = busy;
 		}
@@ -614,6 +649,7 @@ return view.extend({
 				renderTasks(res[1]);
 				applyResult(res[0], res[1]);
 				updateDock(res[0], res[1]);
+				checkGptJob(res[0], res[1]);
 				lastLog = res[2] || '';
 				if (logEl && lastLog !== logEl.textContent) {
 					logEl.textContent = lastLog || '(暂无日志)';
@@ -701,20 +737,69 @@ return view.extend({
 				}).catch(function(e) { alertDialog('调用失败', String(e)); });
 			});
 		}
+		function gptDoneDialog(target, ok, step) {
+			var isFnos = target === 'fnos';
+			var label = isFnos ? 'fnOS GPT' : '兼容 GPT';
+			if (!ok) {
+				alertDialog(label + ' 写入失败', step || '后台任务失败，请打开维护与日志查看详情。');
+				return;
+			}
+			var detail = isFnos
+				? 'fnOS 专用 GPT 已写入完成：p29 固定 10 GiB 系统 rootfs，p30 剩余空间作为 fnOS 存储（/vol1）。'
+				: '兼容 GPT 已写入完成：p27 过渡 1 GiB、p28 下载区 3 GiB、p29 自动填满剩余空间。';
+			confirmDialog({
+				title: label + ' 写入完成，需要重启',
+				message: detail + '\n\nGPT 分区表需要重启回到本过渡固件后才能生效；重启前请不要安装目标系统。',
+				cancelLabel: '稍后重启',
+				confirmLabel: '立即重启',
+				single: false
+			}).then(function(doReboot) {
+				if (!doReboot) return;
+				fs.exec('/usr/sbin/fwinstaller', [ 'reboot' ]).then(function(r) {
+					if (r.code !== 0) alertDialog('重启失败', r.stderr || r.stdout || ('exit ' + r.code));
+				}).catch(function(e) { alertDialog('重启调用失败', String(e)); });
+			});
+		}
+		function checkGptJob(st, tasks) {
+			if (!gptPending) return;
+			var state = (st && st.state) || 'idle';
+			if (state === 'starting' || state === 'running' || (st && st.running === '1')) return;
+			if (state !== 'done' && state !== 'failed') return;
+			var pending = gptPending;
+			gptPending = null;
+			gptDoneDialog(pending.target, state === 'done', st && st.step);
+		}
+		function runGptCmd(target, confirmOpts) {
+			confirmDialog(confirmOpts).then(function(ok) {
+				if (!ok) return;
+				gptPending = { target: target, startedAt: Date.now() };
+				fs.exec('/usr/sbin/fwinstaller', [ 'gpt', target ]).then(function(r) {
+					if (r.code !== 0) {
+						gptPending = null;
+						alertDialog('启动失败', r.stderr || r.stdout || ('exit ' + r.code));
+						return;
+					}
+					refresh();
+				}).catch(function(e) {
+					gptPending = null;
+					alertDialog('调用失败', String(e));
+				});
+			});
+		}
 		function startGptFnos() {
-			runCmd([ 'gpt', 'fnos' ], {
+			runGptCmd('fnos', {
 				title: '写入 fnOS 专用 GPT？',
 				confirmLabel: '写入 fnOS GPT',
 				danger: true,
-				message: '按当前 eMMC 实际容量重写为 fnOS 专用 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载区\n• p29 = 固定 10 GiB fnOS 系统 rootfs\n• p30 = 自动填满剩余空间，作为 fnOS 存储（/vol1）\n\n只写 GPT，不会自动重启；p27～p30 原有数据会失效。写入后请手动重启回到本过渡固件，再安装 fnOS。'
+				message: '按当前 eMMC 实际容量重写为 fnOS 专用 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载区\n• p29 = 固定 10 GiB fnOS 系统 rootfs\n• p30 = 自动填满剩余空间，作为 fnOS 存储（/vol1）\n\n会先尝试从 GitHub 直连获取 fnOS 官方 GPT 模板与 fwgpt-fnos 工具；p27～p30 原有数据会失效。写入完成后会弹窗提示重启，重启回到本过渡固件后再安装 fnOS。'
 			});
 		}
 		function startGpt() {
-			runCmd([ 'gpt', 'inextos' ], {
+			runGptCmd('inextos', {
 				title: '写入兼容 GPT？',
 				confirmLabel: '写入 GPT',
 				danger: true,
-				message: '按当前 eMMC 实际容量重写 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载 / kmod 区\n• p29 = 自动填满剩余空间（64/128/256G 自适应）\n• p18 保留给普通固件 / IMWrt rootfs\n\nU-Boot 与 GPT 必须成对使用，请确认已刷入配套新版双启动 U-Boot。只写 GPT，不会自动重启；p27～p29 原有数据会失效。写入后请手动重启回到本过渡固件，再安装系统。'
+				message: '按当前 eMMC 实际容量重写 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载 / kmod 区\n• p29 = 自动填满剩余空间（64/128/256G 自适应）\n• p18 保留给普通固件 / IMWrt rootfs\n\nU-Boot 与 GPT 必须成对使用，请确认已刷入配套新版双启动 U-Boot。p27～p29 原有数据会失效。写入完成后会弹窗提示重启，重启回到本过渡固件后再安装系统。'
 			});
 		}
 		function fwName(sys) {
@@ -1076,11 +1161,39 @@ return view.extend({
 		function buildSetupBar() {
 			setupTitle = E('b', {}, [ '检查 GPT 布局…' ]);
 			setupSub = E('span', {}, [ '' ]);
+			setupBadge = E('span', { 'class': 'rcf-badge' }, [ '检查中' ]);
 			btnGpt = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startGpt }, [ '刷入兼容 GPT' ]);
-			var btnGptFnos = E('button', { 'type': 'button', 'class': 'rcf-btn ghost', 'click': startGptFnos }, [ '写入 fnOS GPT' ]);
-			setupBar = E('section', { 'class': 'rcf-setup-bar', 'aria-live': 'polite' }, [
-				E('div', { 'class': 'rcf-setup-copy' }, [ setupTitle, setupSub ]),
-				E('div', { 'class': 'rcf-btn-row' }, [ btnGpt, btnGptFnos ])
+			setupCard = E('div', { 'class': 'rcf-gpt-card' }, [
+				E('div', { 'class': 'rcf-gpt-card-head' }, [
+					E('div', { 'class': 'rcf-gpt-card-title' }, [
+						nodeText('span', 'rcf-gpt-card-mark', 'GPT'),
+						setupTitle
+					]),
+					setupBadge
+				]),
+				E('div', { 'class': 'rcf-setup-copy' }, [ setupSub ]),
+				E('div', { 'class': 'rcf-gpt-card-foot' }, [ btnGpt ])
+			]);
+
+			fnosSetupTitle = E('b', {}, [ 'fnOS 专用 GPT 布局' ]);
+			fnosSetupSub = E('span', {}, [ 'p29 固定 10 GiB 系统 rootfs；p30 剩余空间作为 /vol1 存储。' ]);
+			fnosSetupBadge = E('span', { 'class': 'rcf-badge blue' }, [ 'fnOS' ]);
+			btnGptFnos = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': startGptFnos }, [ '刷入 fnOS GPT' ]);
+			fnosSetupCard = E('div', { 'class': 'rcf-gpt-card is-fnos' }, [
+				E('div', { 'class': 'rcf-gpt-card-head' }, [
+					E('div', { 'class': 'rcf-gpt-card-title' }, [
+						nodeText('span', 'rcf-gpt-card-mark fn', 'fn'),
+						fnosSetupTitle
+					]),
+					fnosSetupBadge
+				]),
+				E('div', { 'class': 'rcf-setup-copy' }, [ fnosSetupSub ]),
+				E('div', { 'class': 'rcf-gpt-card-foot' }, [ btnGptFnos ])
+			]);
+
+			setupBar = E('section', { 'class': 'rcf-gpt-deck', 'aria-live': 'polite' }, [
+				setupCard,
+				fnosSetupCard
 			]);
 			return setupBar;
 		}
@@ -1126,7 +1239,7 @@ return view.extend({
 				badge: '半成品',
 				badgeClass: 'amber',
 				subtitle: 'Linux 6.18 · fnOS 1.2.1011 Debian 12 rootfs · p16 + p29',
-				desc: '半成品 / 实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；首次启动自动扩容 p29，默认 SSH root/root，未启用 fnOS WiFi AP。安装行为与 iNextOS 相同：先格式化 p28/p29 并尝试备份旧 /etc 到 p28/fwinstaller-backup，只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。异常请保留日志并回退槽 B。',
+				desc: '半成品 / 实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；需要先在上方卡片写入 fnOS 专用 GPT（p29 固定 10 GiB 系统 rootfs + p30 剩余空间 /vol1 存储）并重启回过渡固件，才能刷入。安装先格式化 p28/p29/p30 并尝试备份旧 /etc 到 p28/fwinstaller-backup，只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。首次启动自动扩容 p29，默认 SSH root/root，未启用 fnOS WiFi AP。异常请保留日志并回退槽 B。',
 				controls: fnosControls
 			});
 

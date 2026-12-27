@@ -731,6 +731,7 @@ status_cmd() {
 	echo "p27_gib=1.00"
 	echo "p28_gib=3.00"
 	echo "p29_gib=$(gib_from_sectors "$ps29")"
+	echo "p30_gib=$(gib_from_sectors "$(p30_size)")"
 	echo "slot_current=$(slot_current)"
 	if slot_check_reason 0 >/dev/null 2>&1; then echo "slot_a_ok=1"; else echo "slot_a_ok=0"; fi
 	if slot_check_reason 1 >/dev/null 2>&1; then echo "slot_b_ok=1"; else echo "slot_b_ok=0"; fi
