@@ -814,7 +814,7 @@ return view.extend({
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
 			if (sys === 'imwrt-no') return 'IMWrt WiFi-NO';
 			if (sys === 'inextos-mainline' || sys.indexOf('inextos') === 0) return 'iNextOS 主线测试版';
-			if (sys === 'fnos-mainline' || sys.indexOf('fnos') === 0) return 'fnOS 主线测试版（实验性）';
+			if (sys === 'fnos-mainline' || sys.indexOf('fnos') === 0) return 'fnOS 主线测试版';
 			return sys;
 		}
 		function startFw(sys) {
@@ -1236,7 +1236,7 @@ return view.extend({
 
 			var fnosControls = versionControls({
 				sys: 'fnos-mainline',
-				title: 'fnOS 主线测试版（实验性）',
+				title: 'fnOS 主线测试版',
 				infoSetter: function(el) { tagInfoFnos = el; },
 				btnSetter: function(el) { btnFnosMainlineFw = el; }
 			});
@@ -1299,7 +1299,7 @@ return view.extend({
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS（实验性）与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS 与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
 				])
 			]);
 

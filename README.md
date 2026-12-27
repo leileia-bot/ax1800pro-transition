@@ -15,7 +15,7 @@
 | ax1800pro-IMWrt | 只构建 IMWrt 固件（WiFi-YES / WiFi-NO）与同批 kmod |
 | ax1800pro-fnos | 实验性构建 fnOS 主线测试版资产，供过渡安装器接入测试 |
 
-**刷固件流程统一以本仓库为准**：其他仓库的 Release 只提供可刷写的固件文件，不再各自维护独立刷机步骤；iNextOS 主线测试版、fnOS 主线测试版（实验性）与 IMWrt 在过渡固件的「服务 → 固件安装器」中在线选择和刷写。
+**刷固件流程统一以本仓库为准**：其他仓库的 Release 只提供可刷写的固件文件，不再各自维护独立刷机步骤；iNextOS 主线测试版、fnOS 主线测试版与 IMWrt 在过渡固件的「服务 → 固件安装器」中在线选择和刷写。
 
 ## 工作流与发布家族
 
@@ -171,7 +171,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 基于 OpenWrt `main` 快照的 6.18 内核与上游亚瑟 DTS，每次构建再从 kernel.org 解析最新 6.18.x longterm 小版本，保留 BTF/eBPF/KPROBES。
 - 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite。
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成兼容 / fnOS 两套主/备 GPT（写 GPT 后自动把主/备 `BOOTCONFIG` 强制设为槽 B），并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
-- 安装 iNextOS / fnOS / IMWrt 前都会先格式化 p28 并挂载，再尝试备份旧配置到 p28，然后格式化 p29（fnOS 还会格式化 p30 为 `fnos_data`）；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、fnOS 主线测试版（实验性）、IMWrt WiFi-YES / WiFi-NO。
+- 安装 iNextOS / fnOS / IMWrt 前都会先格式化 p28 并挂载，再尝试备份旧配置到 p28，然后格式化 p29（fnOS 还会格式化 p30 为 `fnos_data`）；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、fnOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
 - 过渡固件启动后由 `S99p29-automount` 检查 p29：已有有效文件系统则自动挂载到 `/mnt/mmcblk0p29`，仍为 raw 时跳过并记录日志，不自动格式化。
 - 过渡固件默认 WiFi：5G CN 信道 36 HE80、2.4G CN 信道 1 HE20，WPA2-PSK 密码 `12345678`；管理地址 `http://192.168.1.1`，默认 `root` 空密码；系统 → 备份与更新页的标准固件更新入口已禁用，更新过渡固件请在 U-Boot 内操作，更新普通固件请在固件安装器内操作。
 - 内置自研 **Bootdeck** 深色恢复主题与移动端适配；主页数据来自只读 `fwinstaller dashboard`，界面布局与维护细节见 [CHANGELOG.md](CHANGELOG.md)。
@@ -188,7 +188,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 ## 固件安装器与 Bootdeck 概览
 
 - 安装器采用 Bootdeck 三段式 deck：**系统安装**、**启动与槽位**、**维护与日志**；顶部状态总览显示当前启动槽、GPT 布局、内核、eMMC 健康与槽 A / 槽 B 校验状态。
-- 系统安装支持 iNextOS 主线测试版、fnOS 主线测试版（实验性）、IMWrt WiFi-YES / WiFi-NO、普通 OpenWrt / ImmortalWrt；GitHub 固件直连拉取，普通固件支持本地上传或网址下载；安装前支持一键预检并按目标校验 GPT 布局（iNextOS/IMWrt 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT），切槽前校验目标槽内核与 rootfs；完成弹窗会提示是否需要手动重启。
+- 系统安装支持 iNextOS 主线测试版、fnOS 主线测试版、IMWrt WiFi-YES / WiFi-NO、普通 OpenWrt / ImmortalWrt；GitHub 固件直连拉取，普通固件支持本地上传或网址下载；安装前支持一键预检并按目标校验 GPT 布局（iNextOS/IMWrt 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT），切槽前校验目标槽内核与 rootfs；完成弹窗会提示是否需要手动重启。
 - GPT 卡片支持一键切换/重写兼容 GPT（p29 自适应）与 fnOS 专用 GPT（p29 10GiB + p30），写入主/备 GPT 后自动强制槽 B。
 - 主页动态展示槽 A/B、已安装系统、p1–p30 分区表（含 fnOS p30 存储）、eMMC 健康与内存/CPU/温度；启动与槽位支持槽 A / B 切换、设为默认启动槽与立即重启；维护与日志支持安装进度、配置备份恢复、安装历史与原始日志导出。危险操作使用主题内确认弹窗。
 - 详细界面调整、功能增强与版本维护记录统一见 [CHANGELOG.md](CHANGELOG.md)。

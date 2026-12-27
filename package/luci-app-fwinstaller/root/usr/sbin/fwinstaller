@@ -254,7 +254,7 @@ resolve_target() {
 		fnos|fnos-mainline|fnos-ax1800pro)
 			MODE=fnos
 			REPO=leileia-bot/ax1800pro-fnos
-			SYSNAME="fnOS 主线测试版（实验性）"
+			SYSNAME="fnOS 主线测试版"
 			KERNEL="fnos-kernel.itb"
 			ROOTFS="fnos-rootfs-ax1800pro.ext4.xz"
 			rtag_clean="$rtag"
