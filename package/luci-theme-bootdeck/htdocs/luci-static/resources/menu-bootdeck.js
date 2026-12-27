@@ -263,9 +263,11 @@ function updateSlotUI(st) {
 	var busy = st.running === '1' || st.state === 'starting' || st.state === 'running';
 	var state = busy ? 'running' : (st.state === 'failed' ? 'failed' : 'ok');
 	var slotText = slot === 'B' ? '槽 B · 过渡固件' : (slot === 'A' ? '槽 A · 目标系统' : '当前槽未知');
-	var layoutOk = st.layout === 'legacy';
+	var layout = st.layout || 'unknown';
+	var layoutOk = layout === 'legacy' || layout === 'fnos';
+	var layoutLabel = layout === 'legacy' ? 'GPT 兼容布局' : (layout === 'fnos' ? 'GPT fnOS 专用布局' : 'GPT 其他布局');
 	var stateText = busy ? '执行中' : (st.state === 'failed' ? '上次失败' : '空闲');
-	var small = (layoutOk ? 'GPT 兼容布局' : 'GPT 未初始化') + ' · ' + stateText;
+	var small = layoutLabel + ' · ' + stateText;
 	var cardSub = (slot === 'B' ? '槽 B · 过渡固件' : (slot === 'A' ? '槽 A · 目标系统' : '槽位未知')) +
 		(busy ? ' · 执行中' : (st.state === 'failed' ? ' · 上次失败' : ' · 空闲'));
 

@@ -127,7 +127,9 @@ function loadDash() {
 
 function buildHero(d, onRefresh) {
 	var slot = d.meta.slot || 'unknown';
-	var ready = d.meta.layout === 'legacy';
+	var layout = d.meta.layout || 'unknown';
+	var layoutKnown = layout === 'legacy' || layout === 'fnos';
+	var layoutLabel = layout === 'legacy' ? 'GPT 兼容布局' : (layout === 'fnos' ? 'GPT fnOS 专用布局' : 'GPT 其他布局');
 	var slotTxt = slot === 'B' ? '槽 B' : (slot === 'A' ? '槽 A' : '未知');
 	var slotSub = slot === 'B' ? '过渡固件 · p17 + p27' : (slot === 'A' ? '目标系统 · 槽 A' : '未识别启动槽');
 
@@ -147,7 +149,7 @@ function buildHero(d, onRefresh) {
 	var emmcCls = (eolOk && errs === 0 && lifePct(lifeA) < 80) ? '' : 'rcf-metric-warn';
 
 	var chips = [];
-	chips.push(pill(ready ? 'GPT 兼容布局' : 'GPT 未初始化', ready ? 'ok' : 'warn'));
+	chips.push(pill(layoutLabel, layoutKnown ? 'ok' : 'warn'));
 	chips.push(pill('运行 ' + fmtUptime(d.meta.uptime_s), 'plain'));
 	chips.push(pill('内核 ' + (d.meta.kernel || '未知'), 'plain'));
 	chips.push(pill('主机 ' + (d.meta.hostname || 'OpenWrt'), 'plain'));

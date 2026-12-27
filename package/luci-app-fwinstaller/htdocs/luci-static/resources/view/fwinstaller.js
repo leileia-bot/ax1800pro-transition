@@ -362,7 +362,7 @@ return view.extend({
 			if (slotMetricSub) slotMetricSub.textContent = slotDetail(slot);
 			if (kernelMetricValue) kernelMetricValue.textContent = st.kernel || '未知';
 			if (layoutMetricValue) {
-				layoutMetricValue.textContent = legacyOk ? '兼容布局' : (fnosOk ? 'fnOS 专用布局' : '未识别');
+				layoutMetricValue.textContent = legacyOk ? '兼容布局' : (fnosOk ? 'fnOS 专用布局' : '其他布局');
 				layoutMetricValue.classList.toggle('rcf-good', layoutKnown);
 				layoutMetricValue.classList.toggle('rcf-warn', !layoutKnown);
 			}
@@ -437,7 +437,7 @@ return view.extend({
 				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip ' + (slotOk.a ? 'ok' : 'bad') }, [ '槽 A ' + (slotOk.a ? '可启动' : '校验失败') ]));
 				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip ' + (slotOk.b ? 'ok' : 'bad') }, [ '槽 B ' + (slotOk.b ? '可启动' : '校验失败') ]));
 				if (slot === 'A' || slot === 'B') slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip info' }, [ '当前运行：' + slotLabel(slot) ]));
-				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain ' + (layoutKnown ? 'ok' : 'warn') }, [ layoutKnown ? (legacyOk ? '兼容 GPT' : 'fnOS GPT') : 'GPT 未初始化' ]));
+				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain ' + (layoutKnown ? 'ok' : 'warn') }, [ layoutKnown ? (legacyOk ? 'GPT 兼容布局' : 'GPT fnOS 专用布局') : 'GPT 其他布局' ]));
 				slotValidityEl.appendChild(E('span', { 'class': 'rcf-chip plain' + (state === 'failed' ? ' bad' : '') }, [ state === 'failed' ? '上次任务失败' : (busy ? '任务执行中' : '安装器空闲') ]));
 			}
 
