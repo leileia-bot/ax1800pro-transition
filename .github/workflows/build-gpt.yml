@@ -22,6 +22,8 @@ permissions:
 env:
   GPT_TEMPLATE: repartition/gpt/inextos/gpt.bin
   GPT_LAYOUT: repartition/gpt/inextos/LAYOUT.txt
+  GPT_FNOS_TEMPLATE: repartition/gpt/fnos/gpt.bin
+  GPT_FNOS_LAYOUT: repartition/gpt/fnos/LAYOUT.txt
 
 jobs:
   build:
@@ -49,20 +51,28 @@ jobs:
           gcc -Os -Wall -Wextra -o release/fwgpt-linux-x86_64 package/fwgpt/src/fwgpt.c
           cp "${GPT_TEMPLATE}" release/gpt-inextos-template.bin
           cp "${GPT_LAYOUT}" release/gpt-layout.txt
+          cp "${GPT_FNOS_TEMPLATE}" release/gpt-fnos-template.bin
+          cp "${GPT_FNOS_LAYOUT}" release/gpt-fnos-layout.txt
           cp package/fwgpt/src/fwgpt.c release/fwgpt.c
           : > release/gpt-validate.txt
-          # p29 结束扇区随容量变化；以下测试扇区数只用于校验主/备 GPT CRC 与 p29 边界重算。
+          # 同时校验兼容 GPT（p29 自适应）与 fnOS GPT（p29 固定 10GiB + p30 自适应）。
           for N in 122142720 244277248 483328000; do
-            echo "== total_sectors=${N} ==" | tee -a release/gpt-validate.txt
-            ./release/fwgpt-linux-x86_64 adjust "${GPT_TEMPLATE}" "$N" /tmp/gpt-main.bin /tmp/gpt-backup.bin | tee -a release/gpt-validate.txt
-            python3 scripts/verify-gpt.py "${GPT_TEMPLATE}" /tmp/gpt-main.bin /tmp/gpt-backup.bin "$N" | tee -a release/gpt-validate.txt
+            for spec in "inextos:${GPT_TEMPLATE}" "fnos:${GPT_FNOS_TEMPLATE}"; do
+              layout="${spec%%:*}"; tpl="${spec#*:}"
+              echo "== layout=${layout} total_sectors=${N} ==" | tee -a release/gpt-validate.txt
+              ./release/fwgpt-linux-x86_64 adjust "$tpl" "$N" /tmp/gpt-main.bin /tmp/gpt-backup.bin | tee -a release/gpt-validate.txt
+              python3 scripts/verify-gpt.py "$tpl" /tmp/gpt-main.bin /tmp/gpt-backup.bin "$N" | tee -a release/gpt-validate.txt
+            done
           done
           python3 scripts/test-bootslot.py ./release/fwgpt-linux-x86_64 | tee -a release/gpt-validate.txt
           {
             echo "name=AX1800 Pro GPT template and fwgpt helper"
-            echo "template=${GPT_TEMPLATE}"
-            echo "layout=${GPT_LAYOUT}"
+            echo "template_inextos=${GPT_TEMPLATE}"
+            echo "layout_inextos=${GPT_LAYOUT}"
+            echo "template_fnos=${GPT_FNOS_TEMPLATE}"
+            echo "layout_fnos=${GPT_FNOS_LAYOUT}"
             echo "build_time=${BUILD_TS}"
+            echo "fwgpt_layouts=inextos-p29-adaptive,fnos-p29-10GiB-p30-adaptive"
             echo "gpt_capacity=auto-adapt 64G/128G/256G via U-Boot or fwinstaller"
             echo "upstream_policy=manual or gpt-related path changes only; no schedule"
             echo "build_run=https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
@@ -86,9 +96,9 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01）GPT 分区模板与 fwgpt 工具
 
-          - 必须与同批双启动 U-Boot（\`uboot-ax1800pro-dualboot-*\`）成对使用：p18 rootfs、p20 rootfs_legacy、p27 rootfs_1 1GiB、p28 UserData 3GiB、p29 自适应。
-          - 模板：\`gpt-inextos-template.bin\`；布局说明：\`gpt-layout.txt\`。主/备 GPT 由 U-Boot failsafe 或过渡固件安装器按本机 eMMC 容量自动生成（64G/128G/256G 通用）。
-          - \`fwgpt\` 支持 \`adjust\` 按容量重算主/备 GPT 与 \`bootslot <0|1>\` 切换启动槽；已校验 GPT 头部 CRC、条目 CRC、p1–p28 不变、p29 边界及 bootslot 回归，详见 \`gpt-validate.txt\`。
+          - 必须与同批双启动 U-Boot（\`uboot-ax1800pro-dualboot-*\`）成对使用：p18 rootfs、p20 rootfs_legacy、p27 rootfs_1 1GiB、p28 UserData 3GiB。
+          - 兼容 GPT：\`gpt-inextos-template.bin\`（p29 填满剩余空间）；fnOS 专用 GPT：\`gpt-fnos-template.bin\`（p29 固定 10GiB + p30 剩余空间 /vol1 存储）；布局说明见 \`gpt-layout.txt\` / \`gpt-fnos-layout.txt\`。
+          - 统一 \`fwgpt\` 自动识别两种模板布局，支持 \`adjust\` 按容量重算主/备 GPT 与 \`bootslot <0|1>\` 切换启动槽；已校验 GPT 头部 CRC、条目 CRC、p1–p28 不变、p29/p30 边界及 bootslot 回归，详见 \`gpt-validate.txt\`。过渡固件安装器内置 fnOS 模板并使用同一 \`fwgpt\`，不再依赖 fnOS Release。
           - 详细刷写流程见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。"
           gh release create "${RELEASE_TAG}" release/* \
             --repo "${GITHUB_REPOSITORY}" \

@@ -791,7 +791,7 @@ return view.extend({
 				title: '写入 fnOS 专用 GPT？',
 				confirmLabel: '写入 fnOS GPT',
 				danger: true,
-				message: '按当前 eMMC 实际容量重写为 fnOS 专用 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载区\n• p29 = 固定 10 GiB fnOS 系统 rootfs\n• p30 = 自动填满剩余空间，作为 fnOS 存储（/vol1）\n\n会先尝试从 GitHub 直连获取 fnOS 官方 GPT 模板与 fwgpt-fnos 工具；p27～p30 原有数据会失效。写入完成后会弹窗提示重启，重启回到本过渡固件后再安装 fnOS。'
+				message: '按当前 eMMC 实际容量重写为 fnOS 专用 GPT：\n\n• p1～p26 保持不变\n• p27 = 1 GiB 过渡固件（rootfs_1）\n• p28 = 3 GiB 下载区\n• p29 = 固定 10 GiB fnOS 系统 rootfs\n• p30 = 自动填满剩余空间，作为 fnOS 存储（/vol1）\n\n使用过渡固件内置的 fnOS GPT 模板与统一 fwgpt 工具；p27～p30 原有数据会失效。写入完成后会弹窗提示重启，重启回到本过渡固件后再安装 fnOS。'
 			});
 		}
 		function startGpt() {

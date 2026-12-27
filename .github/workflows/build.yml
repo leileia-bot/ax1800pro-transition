@@ -170,8 +170,11 @@ jobs:
           test -f package/luci-theme-bootdeck/ucode/template/themes/bootdeck/footer.ut
           test -f package/luci-theme-bootdeck/ucode/template/themes/bootdeck/sysauth.ut
           test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin
-          cmp -s ../repartition/gpt/inextos/gpt.bin package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin || { echo "ERROR: fwinstaller GPT 模板与 repartition/gpt 不一致"; exit 1; }
+          cmp -s ../repartition/gpt/inextos/gpt.bin package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/inextos/gpt.bin || { echo "ERROR: fwinstaller 兼容 GPT 模板与 repartition/gpt 不一致"; exit 1; }
+          test -f package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/fnos/gpt.bin
+          cmp -s ../repartition/gpt/fnos/gpt.bin package/luci-app-fwinstaller/root/usr/share/fwinstaller/gpt/fnos/gpt.bin || { echo "ERROR: fwinstaller fnOS GPT 模板与 repartition/gpt 不一致"; exit 1; }
           test -f package/fwgpt/Makefile && test -f package/fwgpt/src/fwgpt.c
+          grep -q 'ENTRY_INDEX_P30' package/fwgpt/src/fwgpt.c || { echo "ERROR: 统一 fwgpt 缺少 fnOS p30 布局支持"; exit 1; }
           # 保留 LuCI 内置「重启」在「系统」菜单，不再挪到服务
           MENU_SYS=feeds/luci/modules/luci-mod-system/root/usr/share/luci/menu.d/luci-mod-system.json
           [ -f "$MENU_SYS" ] || { echo "ERROR: 找不到 LuCI 系统菜单定义: $MENU_SYS"; exit 1; }
@@ -191,7 +194,9 @@ jobs:
           grep -q 'loadTasks' "$FW_JS" && grep -q 'fwi-track' "$FW_JS" && grep -q 'fwi-slide' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少进度条渲染"; exit 1; }
           grep -q 'inextos-mainline' "$FW_BIN" && grep -q 'inextos_mainline_tag' "$FW_BIN" && grep -q 'leileia-bot/ax1800pro-iNextOS' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 iNextOS 主线测试版支持"; exit 1; }
           grep -q 'imwrt-yes' "$FW_BIN" && grep -q 'imwrt-no' "$FW_BIN" && grep -q 'imwrt_yes_tag' "$FW_BIN" && grep -q 'imwrt_no_tag' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少 IMWrt 双变体支持"; exit 1; }
-          grep -q 'fwgpt adjust' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p28' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少自适应 GPT 或 p28/p29 格式化流程"; exit 1; }
+          grep -Fq '"$FWGPT" adjust' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p28' "$FW_BIN" && grep -q 'format_ext4_part mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 后台缺少自适应 GPT 或 p28/p29 格式化流程"; exit 1; }
+          grep -q 'GPTDIR/fnos' "$FW_BIN" || { echo "ERROR: fwinstaller 未内置 fnOS GPT 模板路径"; exit 1; }
+          ! grep -qE 'fnos-gpt-template\.bin|fwgpt-fnos' "$FW_BIN" || { echo "ERROR: fwinstaller 仍依赖 fnOS Release 的 GPT 资产"; exit 1; }
           grep -q 'p29_sectors=' package/fwgpt/src/fwgpt.c || { echo "ERROR: fwgpt 仍按旧分区索引调整"; exit 1; }
           grep -q 'fwgpt bootslot 0' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少安装后自动切回槽 A 逻辑"; exit 1; }
           grep -q 'of=/dev/mmcblk0p18' "$FW_BIN" && grep -q 'of=/dev/mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少 IMWrt p16+p18 或 iNextOS p16+p29 直接写入逻辑"; exit 1; }
@@ -402,6 +407,8 @@ jobs:
           grep -q 'inextos-mainline' "$FW_BIN_R" && grep -q 'inextos_mainline_tag' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_JS_R" && grep -q 'fwi-result' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           FWGPT_R=$(find build_dir -path '*/usr/sbin/fwgpt' | head -1)
           [ -n "$FWGPT_R" ] && [ -x "$FWGPT_R" ] || { echo "ERROR: rootfs 缺少 fwgpt 可执行文件"; exit 1; }
+          FNOS_GPT_R=$(find build_dir -path '*/usr/share/fwinstaller/gpt/fnos/gpt.bin' | head -1)
+          [ -n "$FNOS_GPT_R" ] && [ -f "$FNOS_GPT_R" ] || { echo "ERROR: rootfs 缺少内置 fnOS GPT 模板"; exit 1; }
           grep -q 'fnos-mainline' "$FW_BIN_R" && grep -q 'fnos_mainline_tag' "$FW_BIN_R" && grep -q 'fnos-mainline' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 fnOS 安装/GPT 支持"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 版本卡片未展开 rows"; exit 1; }
           echo "OK: 固件安装器进度条文件已打包"

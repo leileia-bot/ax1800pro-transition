@@ -3,9 +3,10 @@
  *
  * Usage: fwgpt adjust <template-main-gpt.bin> <total-sectors> <out-main.bin> <out-backup.bin>
  *
- * Reads the fixed p1..p28 entries and p29 start from the transition template,
- * resizes p29 to fill the actual eMMC (ending at last usable LBA = N - 34),
- * and writes a checksum-correct primary GPT (34 sectors) and backup GPT
+ * Reads the fixed p1..p28 entries from templates and auto-detects the layout:
+ *   - transition template (no p30): p29 grows to fill last usable LBA (N - 34)
+ *   - fnOS template (p30 present): p29 stays fixed (10 GiB), p30 fills N - 34
+ * Writes a checksum-correct primary GPT (34 sectors) and backup GPT
  * (33 sectors: entries at N-33, header at N-1).
  */
 #include <errno.h>
@@ -20,6 +21,7 @@
 #define MAIN_GPT_SECTORS 34U
 #define BACKUP_GPT_SECTORS 33U
 #define ENTRY_INDEX_P29 28
+#define ENTRY_INDEX_P30 29
 #define RESERVED_TAIL_SECTORS 34ULL /* backup entries (N-33..N-2) + header (N-1) */
 
 #define BOOTCONFIG_PART_MAIN "/dev/mmcblk0p2"
@@ -160,9 +162,11 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	size_t tlen = 0, entries_len;
 	unsigned char *tmpl = NULL, *main_buf = NULL, *back_buf = NULL;
 	const unsigned char *tmpl_hdr, *tmpl_entries;
-	unsigned char *hdr, *entries, *entry29;
-	uint64_t first_usable, last_usable, p29_start, p29_last;
+	unsigned char *hdr, *entries, *entry29, *entry30 = NULL;
+	uint64_t first_usable, last_usable, p29_start, p29_last, p29_tmpl_last;
+	uint64_t p30_start = 0, p30_last = 0;
 	uint32_t num_entries, entry_size, entries_crc, header_size;
+	int has_p30 = 0;
 	int ret = -1;
 
 	tmpl = read_file(template_path, &tlen);
@@ -197,7 +201,6 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 		goto out;
 	}
 	entry29 = (unsigned char *)tmpl_entries + ENTRY_INDEX_P29 * entry_size;
-	p29_start = rd64(entry29 + 32);
 	{
 		int i, nz = 0;
 		for (i = 0; i < 16; i++)
@@ -207,13 +210,42 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 			goto out;
 		}
 	}
-	if (total_sectors <= RESERVED_TAIL_SECTORS + p29_start + 2048) {
-		fprintf(stderr, "fwgpt: eMMC too small for p28/p29 layout (%llu sectors)\n",
-			(unsigned long long)total_sectors);
-		goto out;
+	p29_start = rd64(entry29 + 32);
+	p29_tmpl_last = rd64(entry29 + 40);
+	if (num_entries > ENTRY_INDEX_P30) {
+		entry30 = (unsigned char *)tmpl_entries + ENTRY_INDEX_P30 * entry_size;
+		int i, nz = 0;
+		for (i = 0; i < 16; i++)
+			nz |= entry30[i];
+		if (nz)
+			has_p30 = 1;
 	}
 	last_usable = total_sectors - RESERVED_TAIL_SECTORS;
-	p29_last = last_usable;
+	if (has_p30) {
+		p30_start = rd64(entry30 + 32);
+		if (p29_tmpl_last < p29_start || p30_start != p29_tmpl_last + 1) {
+			fprintf(stderr, "fwgpt: invalid template p29/p30 geometry p29=%llu..%llu p30_start=%llu\n",
+				(unsigned long long)p29_start, (unsigned long long)p29_tmpl_last,
+				(unsigned long long)p30_start);
+			goto out;
+		}
+		if (total_sectors <= RESERVED_TAIL_SECTORS + p30_start + 2048) {
+			fprintf(stderr, "fwgpt: eMMC too small for fnOS p29/p30 layout (%llu sectors)\n",
+				(unsigned long long)total_sectors);
+			goto out;
+		}
+		/* fnOS layout: p29 keeps fixed template size, p30 absorbs the rest */
+		p29_last = p29_tmpl_last;
+		p30_last = last_usable;
+	} else {
+		if (total_sectors <= RESERVED_TAIL_SECTORS + p29_start + 2048) {
+			fprintf(stderr, "fwgpt: eMMC too small for p28/p29 layout (%llu sectors)\n",
+				(unsigned long long)total_sectors);
+			goto out;
+		}
+		/* transition layout: p29 absorbs the rest */
+		p29_last = last_usable;
+	}
 
 	main_buf = calloc(1, MAIN_GPT_SECTORS * SECTOR_SIZE);
 	back_buf = calloc(1, BACKUP_GPT_SECTORS * SECTOR_SIZE);
@@ -236,6 +268,10 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	entries = main_buf + 2 * SECTOR_SIZE;
 	memcpy(entries, tmpl_entries, entries_len);
 	wr64(entries + ENTRY_INDEX_P29 * entry_size + 40, p29_last);
+	if (has_p30) {
+		wr64(entries + ENTRY_INDEX_P30 * entry_size + 32, p30_start);
+		wr64(entries + ENTRY_INDEX_P30 * entry_size + 40, p30_last);
+	}
 
 	entries_crc = crc32_update(0, entries, entries_len);
 	set_header(hdr, 1, total_sectors - 1, first_usable, last_usable,
@@ -252,10 +288,20 @@ static int adjust(const char *template_path, uint64_t total_sectors,
 	    write_file(out_backup, back_buf, BACKUP_GPT_SECTORS * SECTOR_SIZE) != 0)
 		goto out;
 
-	printf("p29_start=%llu p29_last=%llu p29_sectors=%llu\n",
-	       (unsigned long long)p29_start,
-	       (unsigned long long)p29_last,
-	       (unsigned long long)(p29_last - p29_start + 1));
+	if (has_p30) {
+		printf("p29_start=%llu p29_last=%llu p29_sectors=%llu p30_start=%llu p30_last=%llu p30_sectors=%llu\n",
+		       (unsigned long long)p29_start,
+		       (unsigned long long)p29_last,
+		       (unsigned long long)(p29_last - p29_start + 1),
+		       (unsigned long long)p30_start,
+		       (unsigned long long)p30_last,
+		       (unsigned long long)(p30_last - p30_start + 1));
+	} else {
+		printf("p29_start=%llu p29_last=%llu p29_sectors=%llu\n",
+		       (unsigned long long)p29_start,
+		       (unsigned long long)p29_last,
+		       (unsigned long long)(p29_last - p29_start + 1));
+	}
 	ret = 0;
 out:
 	free(tmpl);

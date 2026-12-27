@@ -48,3 +48,5 @@
 - **内核切换为 6.18.x 动态跟随**：过渡固件切到 OpenWrt `main` 快照 6.18 内核（上游已内置 `jdcloud_re-ss-01` DTS/网络/caldata），仅保留 p16 12MiB 内核槽 + p18 factory 布局补丁；每次构建用 `scripts/resolve-kernel-version.py` 从 kernel.org 解析最新 6.18.x longterm（当前 6.18.71）并校验 sha256，不再固定小版本。`apply-kernel-config.py` 改写入 `config-6.18`。
 
 - **固件安装器 fnOS GPT 卡片与完成后重启弹窗**：GPT 布局区拆为「兼容 GPT」与「fnOS 专用 GPT」两张卡片；有兼容布局时可一键写 fnOS GPT（p29 10 GiB 系统 + p30 剩余存储），切到 fnOS 布局后仅启用 fnOS 安装/配置恢复，兼容 GPT 卡片可切回。GPT 写入任务结束后弹窗提示重启并可直接点「立即重启」；状态读取补充 `p30_gib`。
+
+- **GPT 统一收口到过渡固件**：`repartition/gpt/fnos/gpt.bin` 与兼容模板一起由本仓库 `build-gpt` 发布（`gpt-fnos-template.bin` / `gpt-fnos-layout.txt`），并内置于过渡固件的 `luci-app-fwinstaller`；统一 `fwgpt` 自动识别兼容（p29 自适应）与 fnOS（p29 固定 10 GiB + p30 自适应）模板。`fwinstaller gpt fnos` 改用内置模板与 `/usr/sbin/fwgpt`，不再从 fnOS Release 下载模板/`fwgpt-fnos`；`verify-gpt.py` 同时校验两种布局。

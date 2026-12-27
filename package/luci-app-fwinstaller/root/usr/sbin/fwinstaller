@@ -1128,23 +1128,10 @@ write_gpt() {
 			SHA_TEMPLATE=5f5c7c02e674d6bbb34c1b0b66f08174e9659e1a0c78dd418b87dbd22c287553
 			;;
 		fnos)
-			# GPT 模板与容量适配工具随 fnOS Release 发布（不在过渡固件内固化）
-			rtag_clean=$(latest_fnos_tag) || fail "连接 GitHub 超时，无法获取 fnOS 最新 Release tag（仅允许 GitHub 直连）"
-			FBASE="https://github.com/leileia-bot/ax1800pro-fnos/releases/download/$rtag_clean"
-			GTMP=/tmp/fnos-gpt
-			rm -rf "$GTMP"; mkdir -p "$GTMP" || fail "无法创建 $GTMP"
-			for gf in fnos-gpt-template.bin fwgpt-fnos sha256sums.txt; do
-				github_pick_url "$FBASE/$gf"
-				curl -fsSL --retry 3 --connect-timeout 10 --max-time 120 "$PICK_URL" -o "$GTMP/$gf" || fail "下载 fnOS $gf 失败"
-			done
-			TEMPLATE="$GTMP/fnos-gpt-template.bin"
-			FWGPT="$GTMP/fwgpt-fnos"
-			chmod 755 "$FWGPT" || fail "fwgpt-fnos 不可执行"
-			exp_sha=$(awk '$2 == "fnos-gpt-template.bin" { print $1; exit }' "$GTMP/sha256sums.txt")
-			[ -n "$exp_sha" ] || fail "fnOS sha256sums.txt 缺少 GPT 模板校验值"
-			act_sha=$(sha256sum "$TEMPLATE" | awk '{ print $1 }')
-			[ "$act_sha" = "$exp_sha" ] || fail "fnOS GPT 模板 SHA256 校验失败"
-			SHA_TEMPLATE="$exp_sha"
+			# fnOS GPT 模板与统一 fwgpt 已内置在过渡固件中，不再依赖 fnOS Release
+			G="$GPTDIR/fnos"
+			TEMPLATE="$G/gpt.bin"
+			SHA_TEMPLATE=f1927fe3579fc599e247a4872adb28a44b6b8aef8934b24ed11f910a72427366
 			;;
 		*) fail "未知目标: $target" ;;
 	esac
@@ -1155,9 +1142,8 @@ write_gpt() {
 	task_add gpt_verify "生成容量适配 GPT" "按目标布局重算主/备份 GPT"
 	if [ "$target" = fnos ]; then
 		[ "$N" -gt $((35633152 + 2048)) ] || fail "eMMC 容量不足以切 fnOS 布局: ${N}"
-	else
-		echo "$SHA_TEMPLATE  $TEMPLATE" | sha256sum -c - || fail "GPT 模板 SHA256 校验失败"
 	fi
+	echo "$SHA_TEMPLATE  $TEMPLATE" | sha256sum -c - || fail "GPT 模板 SHA256 校验失败"
 	MAIN=/tmp/fwinstaller-gpt-main.bin
 	BAK=/tmp/fwinstaller-gpt-backup.bin
 	rm -f "$MAIN" "$BAK"

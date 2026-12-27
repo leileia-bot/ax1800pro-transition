@@ -1,0 +1,11 @@
+AX1800 Pro eMMC GPT（fnOS 专用布局，容量自适应，64G / 128G / 256G 均可）
+由过渡固件统一内置模板并用统一 fwgpt 按实际 eMMC 容量生成主/备 GPT：
+- p1..p26：保持不变（与兼容 GPT 相同）
+- p27 0:rootfs_1：6273024..8370175，固定 1 GiB（2,097,152 sectors），槽 B 过渡固件 rootfs
+- p28 UserData：8370176..14661631，固定 3 GiB（6,291,456 sectors），下载/工作区
+- p29 rootfs_large：14661632..35633151，固定 10 GiB（20,971,520 sectors），fnOS 系统 rootfs
+- p30 fnos_data：35633152..(实际总扇区 N - 34)，大小 = N - 35,633,185 sectors，挂载为 fnOS /vol1 存储
+  - 256G 机器 N=483,328,000：p30=447,694,815 sectors（约 213.48 GiB）
+  - 64G / 128G 机器：p30 按实际 N 自动收缩
+- 主 GPT：LBA 0..33（34 sectors）；盘尾备份 GPT：LBA N-33..N-1（33 sectors）
+- 模板：gpt.bin（包含 p29/p30 条目；fwgpt 保持 p29 固定 10 GiB，只重算 p30 结束 LBA 并重算 CRC）

@@ -194,7 +194,7 @@ diff --git a/u-boot-2016/board/qca/arm/common/failsafe.c b/u-boot-2016/board/qca
 index 97e8cddc..466cb9e6 100644
 --- a/u-boot-2016/board/qca/arm/common/failsafe.c
 +++ b/u-boot-2016/board/qca/arm/common/failsafe.c
-@@ -76,6 +76,20 @@ static struct jdc_fw_entry {
+@@ -76,6 +76,24 @@ static struct jdc_fw_entry {
  static char gl_fw_ubi_name[66];
  static ulong factory_fw_kernel_size;
  
@@ -202,6 +202,7 @@ index 97e8cddc..466cb9e6 100644
 +#define GPT_MAIN_SECTORS 34U
 +#define GPT_BACKUP_SECTORS 33U
 +#define GPT_ENTRY_INDEX_P29 28U
++#define GPT_ENTRY_INDEX_P30 29U
 +#define GPT_RESERVED_TAIL_SECTORS 34U
 +
 +static u8 gpt_main_img[GPT_MAIN_SECTORS * GPT_SECTOR_SIZE]
@@ -211,11 +212,14 @@ index 97e8cddc..466cb9e6 100644
 +static ulong gpt_total_sectors;
 +static u64 gpt_p29_start;
 +static u64 gpt_p29_last;
++static u64 gpt_p30_start;
++static u64 gpt_p30_last;
++static int gpt_has_p30;
 +
  static char info[666];
  static char resp[888];
  static fw_type_t fw_type;
-@@ -191,6 +205,13 @@ static void handle_invalid_qsdk_fw(const char *node_prefix)
+@@ -191,6 +209,13 @@ static void handle_invalid_qsdk_fw(const char *node_prefix)
  		"{\"type\":\"fit_node_not_found\",\"node_prefix\":\"%s\"}", node_prefix);
  }
  
@@ -229,7 +233,7 @@ index 97e8cddc..466cb9e6 100644
  static void handle_command_too_long(const char *file, const char *func, int line, int len)
  {
  	snprintf(info, sizeof(info),
-@@ -232,6 +253,16 @@ static void handle_run_command_failed(const char *cmd, const char *output)
+@@ -232,6 +257,16 @@ static void handle_run_command_failed(const char *cmd, const char *output)
  // 帮助函数（验证相关）
  // =============================================================================
  
@@ -246,7 +250,7 @@ index 97e8cddc..466cb9e6 100644
  static int part_exists(const char *part_name, int flag)
  {
  	if (smem_part_exists(part_name) || mmc_part_exists(part_name))
-@@ -410,20 +441,170 @@ static void print_upgrade_hint(const char *upgrade_type_str)
+@@ -410,20 +445,216 @@ static void print_upgrade_hint(const char *upgrade_type_str)
  		"********************************\n", upgrade_type_str);
  }
  
@@ -292,21 +296,23 @@ index 97e8cddc..466cb9e6 100644
 +}
 +
 +/*
-+ * Adapt the uploaded transition GPT template to the actual eMMC capacity:
-+ * keep p1..p28 unchanged, stretch p29 to last usable LBA (N - 34), fix the
-+ * protective MBR, and build matching primary + backup GPT images.
++ * Adapt an uploaded transition GPT template to the actual eMMC capacity:
++ * keep p1..p28 unchanged; legacy template stretches p29 to N - 34, fnOS
++ * template keeps p29 fixed (10 GiB) and stretches p30 to N - 34.
 + */
 +static int gpt_prepare_images(const void *data_addr, ulong data_size)
  {
  	block_dev_desc_t *mmc_dev;
 -    ulong data_size_blocks;
 +	const u8 *tmpl = data_addr;
-+	const u8 *tmpl_hdr, *tmpl_entries, *entry29;
++	const u8 *tmpl_hdr, *tmpl_entries, *entry29, *entry30 = NULL;
 +	u32 header_size, num_entries, entry_size, entries_crc;
-+	u64 first_usable, p29_start, last_usable;
-+	u64 total64;
++	u64 first_usable, p29_start, p29_tmpl_last, p29_last;
++	u64 p30_start = 0, p30_last = 0;
++	u64 last_usable, total64;
 +	ulong total_sectors;
 +	size_t entries_len;
++	int has_p30 = 0;
 +	int i;
  
 -    mmc_dev = mmc_get_dev(mmc_host.dev_num);
@@ -366,11 +372,36 @@ index 97e8cddc..466cb9e6 100644
 +		return RET_FAILURE;
 +	}
 +	p29_start = gpt_rd64(entry29 + 32);
-+	if (total64 <= GPT_RESERVED_TAIL_SECTORS + p29_start + 2048ULL) {
-+		handle_invalid_gpt_template("eMMC too small for p28/p29 layout");
-+		return RET_FAILURE;
++	p29_tmpl_last = gpt_rd64(entry29 + 40);
++	if (num_entries > GPT_ENTRY_INDEX_P30) {
++		entry30 = tmpl_entries + GPT_ENTRY_INDEX_P30 * entry_size;
++		for (i = 0; i < 16; i++) {
++			if (entry30[i])
++				break;
++		}
++		if (i < 16)
++			has_p30 = 1;
 +	}
 +	last_usable = total64 - GPT_RESERVED_TAIL_SECTORS;
++	if (has_p30) {
++		p30_start = gpt_rd64(entry30 + 32);
++		if (p29_tmpl_last < p29_start || p30_start != p29_tmpl_last + 1) {
++			handle_invalid_gpt_template("invalid template p29/p30 geometry");
++			return RET_FAILURE;
++		}
++		if (total64 <= GPT_RESERVED_TAIL_SECTORS + p30_start + 2048ULL) {
++			handle_invalid_gpt_template("eMMC too small for fnOS p29/p30 layout");
++			return RET_FAILURE;
++		}
++		p29_last = p29_tmpl_last;
++		p30_last = last_usable;
++	} else {
++		if (total64 <= GPT_RESERVED_TAIL_SECTORS + p29_start + 2048ULL) {
++			handle_invalid_gpt_template("eMMC too small for p28/p29 layout");
++			return RET_FAILURE;
++		}
++		p29_last = last_usable;
++	}
 +
 +	memset(gpt_main_img, 0, sizeof(gpt_main_img));
 +	memcpy(gpt_main_img, tmpl, GPT_SECTOR_SIZE);
@@ -383,7 +414,13 @@ index 97e8cddc..466cb9e6 100644
 +	memcpy(gpt_main_img + GPT_SECTOR_SIZE, tmpl_hdr, header_size);
 +	memcpy(gpt_main_img + 2 * GPT_SECTOR_SIZE, tmpl_entries, entries_len);
 +	gpt_wr64(gpt_main_img + 2 * GPT_SECTOR_SIZE +
-+		 GPT_ENTRY_INDEX_P29 * entry_size + 40, last_usable);
++		 GPT_ENTRY_INDEX_P29 * entry_size + 40, p29_last);
++	if (has_p30) {
++		gpt_wr64(gpt_main_img + 2 * GPT_SECTOR_SIZE +
++			 GPT_ENTRY_INDEX_P30 * entry_size + 32, p30_start);
++		gpt_wr64(gpt_main_img + 2 * GPT_SECTOR_SIZE +
++			 GPT_ENTRY_INDEX_P30 * entry_size + 40, p30_last);
++	}
 +	entries_crc = crc32(0, gpt_main_img + 2 * GPT_SECTOR_SIZE, entries_len);
 +	gpt_set_header(gpt_main_img + GPT_SECTOR_SIZE, 1, total64 - 1,
 +		       first_usable, last_usable, 2, entries_crc, header_size);
@@ -399,13 +436,26 @@ index 97e8cddc..466cb9e6 100644
 +
 +	gpt_total_sectors = total_sectors;
 +	gpt_p29_start = p29_start;
-+	gpt_p29_last = last_usable;
-+	printf("GPT: adapted to eMMC %lu sectors (%llu MiB), p29 %llu..%llu (%llu sectors)\n",
-+	       total_sectors,
-+	       (unsigned long long)total_sectors * GPT_SECTOR_SIZE / (1024 * 1024),
-+	       (unsigned long long)gpt_p29_start,
-+	       (unsigned long long)gpt_p29_last,
-+	       (unsigned long long)(gpt_p29_last - gpt_p29_start + 1));
++	gpt_p29_last = p29_last;
++	gpt_has_p30 = has_p30;
++	gpt_p30_start = p30_start;
++	gpt_p30_last = p30_last;
++	if (has_p30) {
++		printf("GPT: adapted fnOS layout to eMMC %lu sectors, p29 %llu..%llu (fixed), p30 %llu..%llu (%llu sectors)\n",
++		       total_sectors,
++		       (unsigned long long)gpt_p29_start,
++		       (unsigned long long)gpt_p29_last,
++		       (unsigned long long)gpt_p30_start,
++		       (unsigned long long)gpt_p30_last,
++		       (unsigned long long)(gpt_p30_last - gpt_p30_start + 1));
++	} else {
++		printf("GPT: adapted to eMMC %lu sectors (%llu MiB), p29 %llu..%llu (%llu sectors)\n",
++		       total_sectors,
++		       (unsigned long long)total_sectors * GPT_SECTOR_SIZE / (1024 * 1024),
++		       (unsigned long long)gpt_p29_start,
++		       (unsigned long long)gpt_p29_last,
++		       (unsigned long long)(gpt_p29_last - gpt_p29_start + 1));
++	}
 +	return RET_SUCCESS;
 +}
 +
@@ -427,7 +477,7 @@ index 97e8cddc..466cb9e6 100644
  
  	return RET_SUCCESS;
  }
-@@ -481,16 +662,23 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
+@@ -481,16 +712,23 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
      int ret = RET_SUCCESS;
  	size_t kernel_size, rootfs_size;
  
@@ -453,7 +503,7 @@ index 97e8cddc..466cb9e6 100644
          break;
      case FW_TYPE_SYSUPGRADE:
  		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
-@@ -500,17 +688,19 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
+@@ -500,17 +738,19 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
              handle_invalid_sysupgrade_fw();
              return RET_WRONG_FW_TYPE;
          }
@@ -477,7 +527,7 @@ index 97e8cddc..466cb9e6 100644
          break;
  	case FW_TYPE_GLINET_V3:
  	case FW_TYPE_GLINET_V4:
-@@ -522,6 +712,11 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
+@@ -522,6 +762,11 @@ static int failsafe_validate_firmware(const void *data_addr, ulong data_size)
  		break;
      case FW_TYPE_JDCLOUD:
  		RETURN_IF_MMC_FLASH_NOT_FOUND;
@@ -489,7 +539,7 @@ index 97e8cddc..466cb9e6 100644
  		for (int i = 0; i < ARRAY_SIZE(jdc_fw_entries); i++) {
  			ret = part_exists(jdc_fw_entries[i].part_name, 1);
  			if (ret)
-@@ -602,7 +797,7 @@ static int failsafe_validate_ptable(const void *data_addr, ulong data_size)
+@@ -602,7 +847,7 @@ static int failsafe_validate_ptable(const void *data_addr, ulong data_size)
  	switch(fw_type) {
  	case FW_TYPE_GPT:
  		RETURN_IF_MMC_FLASH_NOT_FOUND;
@@ -498,7 +548,7 @@ index 97e8cddc..466cb9e6 100644
      case FW_TYPE_MIBIB_NAND:
          RETURN_IF_NAND_FLASH_NOT_FOUND;
          return validate_file_size("MIBIB", "0:MIBIB", data_size);
-@@ -673,9 +868,9 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+@@ -673,9 +918,9 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
  	switch (fw_type) {
  	case FW_TYPE_FIT:
  		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
@@ -510,7 +560,7 @@ index 97e8cddc..466cb9e6 100644
  			data_addr + factory_fw_kernel_size,
  			data_size - factory_fw_kernel_size);
  		break;
-@@ -700,8 +895,8 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+@@ -700,8 +945,8 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
  	case FW_TYPE_ASUSWRT_EMMC:
  		RETURN_IF_BOTH_NOR_FLASH_AND_MMC_FLASH_NOT_FOUND;
  		ADD_CMD_TO_LIST("untar 0x%lx 0x%lx", data_addr, data_size);
@@ -521,7 +571,7 @@ index 97e8cddc..466cb9e6 100644
  		break;
  	case FW_TYPE_UBI:
  		RETURN_IF_NAND_FLASH_NOT_FOUND;
-@@ -717,8 +912,7 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
+@@ -717,8 +962,7 @@ static int failsafe_write_firmware(ulong data_addr, ulong data_size)
  		ADD_CMD_TO_LIST("flasherase rootfs_data");
  #endif
  
@@ -531,7 +581,7 @@ index 97e8cddc..466cb9e6 100644
  
  	return failsafe_run_command_list();
  }
-@@ -734,7 +928,8 @@ static int failsafe_write_uboot(ulong data_addr, ulong data_size)
+@@ -734,7 +978,8 @@ static int failsafe_write_uboot(ulong data_addr, ulong data_size)
  
  	ADD_CMD_TO_LIST("flash 0:APPSBL 0x%lx 0x%lx", data_addr, data_size);
  

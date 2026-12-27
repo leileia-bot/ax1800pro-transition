@@ -22,7 +22,7 @@
 | 工作流 | 文件 | 触发方式 | 发布家族 | 说明 |
 | --- | --- | --- | --- | --- |
 | `build-uboot` | `.github/workflows/build-uboot.yml` | 手动 / `uboot/**` 变更 | `uboot-ax1800pro-dualboot-*` | 构建双启动 U-Boot（含复位键 LED 恢复入口） |
-| `build-gpt` | `.github/workflows/build-gpt.yml` | 手动 / `repartition/gpt/**`、`package/fwgpt/**` 变更 | `gpt-ax1800pro-*` | 校验 GPT 模板、编译 `fwgpt`、发布 GPT 模板与工具 |
+| `build-gpt` | `.github/workflows/build-gpt.yml` | 手动 / `repartition/gpt/**`、`package/fwgpt/**` 变更 | `gpt-ax1800pro-*` | 校验兼容/fnOS GPT 模板、编译统一 `fwgpt`、发布两套模板与工具 |
 | `build-transition` | `.github/workflows/build.yml` | **每月 1 日北京时间 08:00** / 手动 / 非忽略改动 | `transition-ax1800pro-*` | 只构建过渡固件；内嵌当前仓库的 GPT 模板与 `fwgpt` 源码 |
 
 - 每次构建后按发布家族分别保留最新一条 Release/Tag（过渡固件、U-Boot、GPT 三个家族互不影响）。
@@ -32,7 +32,7 @@
 适用于 **首次刷入、从原厂/旧布局切换、或更新双启动环境**。顺序固定为：
 
 > **重要：U-Boot 与 GPT 必须成对使用，二者是一套的。**
-> 当前 GPT 布局（p18 `rootfs`、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 3GiB、p29 自适应）必须搭配同批发布的双启动 U-Boot（按 p29 索引 28 适配 GPT）和过渡固件使用。不要混用旧版 U-Boot、旧 GPT 或其他项目的 GPT，否则 GPT 容量适配、分区名与启动槽位可能不一致，导致刷写失败或无法启动。更新 GPT 布局时必须同时重新构建并刷入 U-Boot；对应 Release 以本仓库最新 `gpt-ax1800pro-*` 与 `uboot-ax1800pro-dualboot-*` 为准。
+> 当前 GPT 布局（p18 `rootfs`、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 3GiB；兼容布局 p29 自适应填满，fnOS 专用布局 p29 固定 10GiB + p30 剩余空间）必须搭配同批发布的双启动 U-Boot（同时识别 p29 自适应与 p29+p30 两种模板）和过渡固件使用。不要混用旧版 U-Boot、旧 GPT 或其他项目的 GPT，否则 GPT 容量适配、分区名与启动槽位可能不一致，导致刷写失败或无法启动。更新 GPT 布局时必须同时重新构建并刷入 U-Boot；对应 Release 以本仓库最新 `gpt-ax1800pro-*` 与 `uboot-ax1800pro-dualboot-*` 为准。
 
 > **1. 刷 GPT 分区 → 2. 更新双启动 U-Boot → 3. 刷入过渡固件 → 4. 在过渡固件中安装目标系统**
 
@@ -41,9 +41,9 @@
 ### 刷前准备
 
 1. **备份 p15 ART**：ART 含本机 WiFi 校准数据，刷机前务必先用现有系统或工具备份 p15。
-2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT p29 结束扇区；只需使用 `ax1800pro-transition` 的双启动布局 GPT 模板，不要上传旧布局或其他项目的 GPT。**U-Boot 与 GPT 必须成对：刷入新 GPT 后必须同步刷入配套的新版双启动 U-Boot。**
+2. **eMMC 容量无需手动匹配**：过渡固件里的 `fwinstaller` 和双启动 U-Boot 都会读取本机 eMMC 实际容量，自动调整 GPT 结束扇区（兼容模板调整 p29；fnOS 模板保持 p29 固定 10GiB 并调整 p30）；只需使用 `ax1800pro-transition` 发布的 GPT 模板，不要上传旧布局或其他项目的 GPT。**U-Boot 与 GPT 必须成对：刷入新 GPT 后必须同步刷入配套的新版双启动 U-Boot。**
 3. **准备文件**（全部来自 `ax1800pro-transition`）：
-   - GPT 模板：`gpt-inextos-template.bin`（上传后由 U-Boot 或过渡固件安装器按本机容量自动生成主/备 GPT，不发布固定容量成品）。
+   - GPT 模板：`gpt-inextos-template.bin`（兼容布局，p29 自适应）与 `gpt-fnos-template.bin`（fnOS 专用，p29 固定 10GiB + p30 自适应）；上传后由 U-Boot 或过渡固件安装器按本机容量自动生成主/备 GPT，不发布固定容量成品。
    - U-Boot：`uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin`（Release Tag 为 `uboot-ax1800pro-dualboot-*`）。
    - 过渡固件：`transition-ax1800pro-factory.bin`（首次刷入）或 `transition-ax1800pro-sysupgrade.bin`（已有过渡固件升级）。
 4. **网络与断电**：电脑网线接 LAN 口；刷写 GPT、U-Boot、过渡固件期间严禁断电或拔线。
@@ -55,7 +55,7 @@
 
 1. 设备断电后按住复位键上电，保持按住直到红灯常亮（约 4 秒），浏览器打开 `http://192.168.1.1` 的 **U-Boot Web failsafe**。若只是想临时进槽 B 过渡固件：按住复位键，蓝灯慢闪时松手即可（不影响 BOOTCONFIG）。
 2. 进入 **固件升级**页面。U-Boot 会自动识别上传文件类型：GPT 文件识别为 **Partition Table (GPT)**，不会当作普通固件写入分区。
-3. 选择 `gpt-inextos-template.bin`。U-Boot 会读取本机 eMMC 总扇区数，按容量重新计算 p29 结束扇区并修正保护性 MBR，支持 64G / 128G / 256G 自动适配，无需预先准备对应容量的文件。
+3. 选择对应模板：普通固件/iNextOS/IMWrt 用 `gpt-inextos-template.bin`；fnOS 用 `gpt-fnos-template.bin`（通常直接在过渡固件安装器的 GPT 卡片中切换，内置模板无需下载）。U-Boot 会读取本机 eMMC 总扇区数，按模板自动重算 p29（或 fnOS 的 p30）结束扇区并修正保护性 MBR，支持 64G / 128G / 256G 自动适配。
 4. 点击上传并等待页面显示刷写完成。U-Boot 会擦除并写入 **主 GPT（LBA 0–33）** 和 **盘尾备份 GPT（LBA N-33..N-1）**；不要在上传 GPT 后断电。
 5. **不要直接重启回旧系统**：保持当前步骤，继续执行第二步更新 U-Boot。若设备当前 GPT 已是目标新布局且只想重刷主表，也仍需按第二步确认 U-Boot 与槽位一致。
 6. 说明：U-Boot 上传 GPT 时已同时写入主、备 GPT，无需再手动补写盘尾备份；若之后在过渡固件里重新执行「刷入 GPT」，`fwinstaller` 也会再次按本机容量生成并写入主/备 GPT。
@@ -93,7 +93,7 @@
 
 过渡固件启动并联网后，进入 **服务 → 固件安装器**：
 
-1. 若尚未写入/确认 GPT，先点击 **「1. 刷入 GPT（iNextOS / IMWrt 共用）」**，按实际 eMMC 容量生成并写入主/备 GPT；完成后手动重启回过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
+1. 若尚未写入/确认 GPT，在安装器 GPT 卡片选择对应布局（兼容 GPT 或 fnOS 专用 GPT）：兼容布局供 iNextOS/IMWrt 使用，fnOS 布局供 fnOS 使用。模板与统一 `fwgpt` 均已内置在过渡固件中（不再从 fnOS Release 下载），按实际 eMMC 容量生成并写入主/备 GPT；完成后重启回过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
 2. iNextOS / fnOS：选择对应卡片（卡片会显示 Git 当前固件名称与构建时间；fnOS 标注半成品，仅建议测试），可先点 **「预检」**，再点击刷入按钮。正式刷入前会自动预检；安装器会尝试把旧 p29 的 `/etc` 备份到 p28，再格式化 p28/p29，下载并校验对应 Release（fnOS 来自 `leileia-bot/ax1800pro-fnos`，同时校验其 `install-to-emmc.sh` 为 p29 布局，旧 p28 布局 Release 会被拒绝），写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入目标系统，不需要再进 U-Boot 切槽。
 3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「2. 刷入此版本」**；见下一节「IMWrt 单独说明」。
 4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS 安装后手动重启；IMWrt 写入 p16+p18 后自动切换槽 A 并重启。
@@ -168,9 +168,9 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 ## GPT 分区工作流
 
 - `.github/workflows/build-gpt.yml` 单独构建 GPT 模板与 `fwgpt` 工具，触发条件为手动 `workflow_dispatch` 或 `repartition/gpt/**`、`package/fwgpt/**`、校验脚本变更；**没有定时任务，不参与每月 1 日自动构建**。
-- 产物发布在 `gpt-ax1800pro-*` Release：GPT 模板 `gpt-inextos-template.bin`、布局说明 `gpt-layout.txt`、`fwgpt`（Linux x86_64 测试/生成用）、`fwgpt.c`、`gpt-validate.txt`、`build-info.txt`、`sha256sums.txt`；不再发布带 64G/128G/256G 固定容量文件名的成品。
-- 工作流内本地校验：在 64G/128G/256G 测试扇区数上运行 `fwgpt adjust`，校验主/备份 GPT 头部 CRC、条目 CRC、p1–p28 不变及 p29 结束边界；并运行 `bootslot` 回归测试。
-- 实际设备上由过渡固件安装器调用 `fwgpt adjust`，或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制。
+- 产物发布在 `gpt-ax1800pro-*` Release：兼容 GPT 模板 `gpt-inextos-template.bin`、布局说明 `gpt-layout.txt`；fnOS GPT 模板 `gpt-fnos-template.bin`、布局说明 `gpt-fnos-layout.txt`；统一 `fwgpt`（Linux x86_64 测试/生成用）、`fwgpt.c`、`gpt-validate.txt`、`build-info.txt`、`sha256sums.txt`；不再发布带 64G/128G/256G 固定容量文件名的成品。
+- 工作流内本地校验：在 64G/128G/256G 测试扇区数上分别对兼容模板和 fnOS 模板运行统一 `fwgpt adjust`，校验主/备份 GPT 头部 CRC、条目 CRC、p1–p28 不变、兼容布局 p29 结束边界、fnOS 布局 p29 固定 10GiB 与 p30 结束边界；并运行 `bootslot` 回归测试。
+- 实际设备上由过渡固件安装器调用内置统一 `fwgpt adjust`（兼容模板与 fnOS 模板都已内置于 `luci-app-fwinstaller`），或由双启动 U-Boot 的 failsafe 在上传 GPT 时按真实 eMMC 容量生成并写入主/备 GPT，不依赖固定容量的 GPT 二进制，也不依赖 fnOS Release 的 GPT 资产。
 
 ## 固件安装器与 Bootdeck 概览
 
