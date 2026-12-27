@@ -833,7 +833,7 @@ return view.extend({
 					msg = '版本：最新 Release\n\n将先尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
 				} else if (sys.indexOf('fnos') === 0) {
 					title = '刷入 ' + name + '？';
-					msg = '版本：最新 Release（半成品实验性移植，仅用于测试）\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 fnOS 内核与 rootfs 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。首版未启用 fnOS WiFi AP，异常请回退槽 B。刷写期间请勿断电。';
+					msg = '版本：最新 Release（半成品实验性移植，仅用于测试）\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 fnOS 内核与 rootfs 并写入 p16 内核与 p29 系统（p30 作为 fnOS 存储 /vol1）。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）；异常请回退槽 B。刷写期间请勿断电。';
 				} else {
 					title = '刷入 ' + name + '？';
 					msg = '版本：最新 Release\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
@@ -1240,7 +1240,7 @@ return view.extend({
 				badge: '半成品',
 				badgeClass: 'amber',
 				subtitle: 'Linux 6.18 · fnOS 1.2.1011 Debian 12 rootfs · p16 + p29',
-				desc: '半成品 / 实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；需要先在上方卡片写入 fnOS 专用 GPT（p29 固定 10 GiB 系统 rootfs + p30 剩余空间 /vol1 存储）并重启回过渡固件，才能刷入。安装先格式化 p28/p29/p30 并尝试备份旧 /etc 到 p28/fwinstaller-backup，只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。首次启动自动扩容 p29，默认 SSH root/root，未启用 fnOS WiFi AP。异常请保留日志并回退槽 B。',
+				desc: '半成品 / 实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；需要先在上方卡片写入 fnOS 专用 GPT（p29 固定 10 GiB 系统 rootfs + p30 剩余空间 /vol1 存储）并重启回过渡固件，才能刷入。安装先格式化 p28/p29/p30 并尝试备份旧 /etc 到 p28/fwinstaller-backup，只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。首次启动自动扩容 p29，默认 SSH root/root；默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）。异常请保留日志并回退槽 B。',
 				controls: fnosControls
 			});
 

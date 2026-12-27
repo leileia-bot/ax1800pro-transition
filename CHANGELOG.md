@@ -25,6 +25,7 @@
 
 - **GPT 写入完成后的启动槽保护**：兼容 GPT / fnOS 专用 GPT 写完主/备 GPT 后，自动执行 `fwgpt bootslot 1` 同步写入主/备 BOOTCONFIG，把 `0:HLOS`、`rootfs`、`0:WIFIFW` 全部设为槽 B；避免此前通过复位键临时从槽 B 启动但 BOOTCONFIG 仍指向槽 A 时，写 GPT 后重启误入槽 A 回不到过渡固件。
 - **界面提示与构建门禁**：GPT 完成弹窗明确提示已强制设为槽 B；构建 workflow 增加 `fwgpt bootslot 1` 与前端提示文案检查。
+- **更新 fnOS 安装确认弹窗/卡片文案**：移除过时的“首版未启用 fnOS WiFi AP”，改为说明默认启用 5G/2.4G WiFi AP（SSID `AX1800Pro-fnOS`，管理页 `http://192.168.1.1:8099`，默认登录 `admin / fnoswifi`），并加构建门禁防止旧文案回退。
 - **修复 fnOS GPT 后无法启动安装**：`fwinstaller start` 原来无条件要求当前 GPT 为兼容布局，导致写入 fnOS 专用 GPT 并重启后，点 fnOS「刷入此版本」被错误拦截为“当前 GPT 不是兼容布局”；改为按目标校验布局——fnOS 目标要求 fnOS 专用布局，iNextOS/IMWrt 目标要求兼容布局，`start-local` 同步修正。
 
 ## 固件安装器 1.4.2：新增 fnOS（半成品）
