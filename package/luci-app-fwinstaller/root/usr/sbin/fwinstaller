@@ -1,7 +1,7 @@
 #!/bin/sh
 # AX1800 Pro 过渡固件：GPT 写入 + iNextOS/IMWrt 固件下载与刷写后台
 # 两阶段流程：
-#   1) gpt inextos 按实际 eMMC 容量生成并写入兼容 GPT，手动重启后仍从 p17+p27 过渡固件启动
+#   1) gpt inextos/fnos 按实际 eMMC 容量生成并写入对应 GPT，并把主/备 BOOTCONFIG 强制设为槽 B（1），重启后仍从 p17+p27 过渡固件启动
 #   2) start <inextos-mainline|fnos-mainline|imwrt-yes|imwrt-no> [tag]
 #      校验 GPT 布局后先格式化 p28/p29，再下载并安装目标系统
 # iNextOS：p28=3GiB 下载区，p29=剩余空间 rootfs，写入 p16 内核和 p29 rootfs（保留 p17、p18、p27，不自动重启）
@@ -1177,12 +1177,23 @@ write_gpt() {
 	rm -f "$MAIN" "$BAK"
 	task_finish gpt_bak 0 0 "盘尾备份 GPT 已写入"
 
+	# GPT 写完后强制主/备 BOOTCONFIG 指向槽 B（firmware=1），避免当前是复位键临时从槽 B 启动、
+	# 而 BOOTCONFIG 仍为槽 A 时，重启误进槽 A 导致无法回到过渡固件。
+	set_state running "强制下次从槽 B 启动"
+	task_add gpt_bootslot "强制下次从槽 B 启动" "写入主/备 BOOTCONFIG：0:HLOS / rootfs / 0:WIFIFW = 1"
+	slot_out=$("$FWGPT" bootslot 1 2>&1) || {
+		task_set gpt_bootslot failed -1 0 0 0 "fwgpt bootslot 1 失败"
+		fail "GPT 已写入，但写入槽 B 启动配置失败: $slot_out；请进 U-Boot Web 手动切到槽 B 再重启"
+	}
+	say "$slot_out"
+	task_finish gpt_bootslot 0 0 "主/备 BOOTCONFIG 已同步为槽 B（重启固定进入过渡固件）"
+
 	if [ "$target" = fnos ]; then
-		set_state done "fnOS GPT 已写入（p27 1.00 GiB + p28 3.00 GiB + p29 10.00 GiB 系统 + p30 ${P30_GIB:-剩余} GiB 存储），请手动重启回到本过渡固件，再安装 fnOS"
+		set_state done "fnOS GPT 已写入（p27 1.00 GiB + p28 3.00 GiB + p29 10.00 GiB 系统 + p30 ${P30_GIB:-剩余} GiB 存储），已强制下次从槽 B 启动，请重启回到过渡固件后再安装 fnOS"
 	else
-		set_state done "GPT 已写入（p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB），请手动重启回到本过渡固件后再安装系统"
+		set_state done "GPT 已写入（p27 过渡 1.00 GiB + p28 3.00 GiB + p29 ${P29_GIB} GiB），已强制下次从槽 B 启动，请重启回到过渡固件后再安装系统"
 	fi
-	say "===== GPT 写入完成，未自动重启 ====="
+	say "===== GPT 写入完成，BOOTCONFIG 已强制槽 B，未自动重启 ====="
 }
 
 get_content_length() {

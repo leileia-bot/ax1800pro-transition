@@ -201,6 +201,8 @@ jobs:
           ! grep -qE 'fnos-gpt-template\.bin|fwgpt-fnos' "$FW_BIN" || { echo "ERROR: fwinstaller 仍依赖 fnOS Release 的 GPT 资产"; exit 1; }
           grep -q 'p29_sectors=' package/fwgpt/src/fwgpt.c || { echo "ERROR: fwgpt 仍按旧分区索引调整"; exit 1; }
           grep -q 'fwgpt bootslot 0' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少安装后自动切回槽 A 逻辑"; exit 1; }
+          grep -Fq '"$FWGPT" bootslot 1' "$FW_BIN" || { echo "ERROR: fwinstaller 写 GPT 后缺少强制切槽 B 逻辑"; exit 1; }
+          grep -Fq '主/备 BOOTCONFIG 已强制设为槽 B' "$FW_JS" || { echo "ERROR: fwinstaller 前端 GPT 完成提示缺少强制槽 B 说明"; exit 1; }
           grep -q 'of=/dev/mmcblk0p18' "$FW_BIN" && grep -q 'of=/dev/mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少 IMWrt p16+p18 或 iNextOS p16+p29 直接写入逻辑"; exit 1; }
           grep -q 'inextos-mainline' "$FW_JS" && grep -q 'imwrt-yes' "$FW_JS" && grep -q 'imwrt-no' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }

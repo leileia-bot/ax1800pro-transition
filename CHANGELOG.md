@@ -21,6 +21,11 @@
 - **底部任务 Dock**：在「系统安装」或「启动与槽位」页执行任务时悬浮显示进度与状态，可一键跳到「维护与日志」详情；所有危险操作使用主题内确认弹窗而非浏览器原生 confirm。
 
 
+## 固件安装器 1.4.3：写 GPT 后强制从槽 B 启动
+
+- **GPT 写入完成后的启动槽保护**：兼容 GPT / fnOS 专用 GPT 写完主/备 GPT 后，自动执行 `fwgpt bootslot 1` 同步写入主/备 BOOTCONFIG，把 `0:HLOS`、`rootfs`、`0:WIFIFW` 全部设为槽 B；避免此前通过复位键临时从槽 B 启动但 BOOTCONFIG 仍指向槽 A 时，写 GPT 后重启误入槽 A 回不到过渡固件。
+- **界面提示与构建门禁**：GPT 完成弹窗明确提示已强制设为槽 B；构建 workflow 增加 `fwgpt bootslot 1` 与前端提示文案检查。
+
 ## 固件安装器 1.4.2：新增 fnOS（半成品）
 
 - **系统安装新增 fnOS 主线测试版（半成品）卡片**：与 iNextOS 相同走 p28/p29 与 p16+p29 布局（只写 p16 内核 + p29 rootfs，保留 p18 与 p17+p27 过渡固件，完成后切回槽 A 并手动重启），来源固定为 `leileia-bot/ax1800pro-fnos` 最新 Release。

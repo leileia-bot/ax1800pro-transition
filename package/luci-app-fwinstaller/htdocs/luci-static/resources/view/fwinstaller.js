@@ -747,6 +747,7 @@ return view.extend({
 			var detail = isFnos
 				? 'fnOS 专用 GPT 已写入完成：p29 固定 10 GiB 系统 rootfs，p30 剩余空间作为 fnOS 存储（/vol1）。'
 				: '兼容 GPT 已写入完成：p27 过渡 1 GiB、p28 下载区 3 GiB、p29 自动填满剩余空间。';
+			detail += '\n\n主/备 BOOTCONFIG 已强制设为槽 B，重启固定回到本过渡固件。';
 			confirmDialog({
 				title: label + ' 写入完成，需要重启',
 				message: detail + '\n\nGPT 分区表需要重启回到本过渡固件后才能生效；重启前请不要安装目标系统。',
