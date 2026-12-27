@@ -13,9 +13,9 @@
 | **ax1800pro-transition（本仓库）** | 构建双启动 U-Boot、过渡/维护固件、GPT 分区模板与 `fwgpt` 工具；统一维护刷机流程 |
 | ax1800pro-iNextOS | 只构建 iNextOS 主线测试版固件资产（主线 Linux 6.18，内核 + rootfs + 模块） |
 | ax1800pro-IMWrt | 只构建 IMWrt 固件（WiFi-YES / WiFi-NO）与同批 kmod |
-| ax1800pro-fnos | （半成品 / 实验性）构建 fnOS 主线测试版资产，供过渡安装器接入测试 |
+| ax1800pro-fnos | 实验性构建 fnOS 主线测试版资产，供过渡安装器接入测试 |
 
-**刷固件流程统一以本仓库为准**：其他仓库的 Release 只提供可刷写的固件文件，不再各自维护独立刷机步骤；iNextOS 主线测试版、fnOS 主线测试版（半成品）与 IMWrt 在过渡固件的「服务 → 固件安装器」中在线选择和刷写。
+**刷固件流程统一以本仓库为准**：其他仓库的 Release 只提供可刷写的固件文件，不再各自维护独立刷机步骤；iNextOS 主线测试版、fnOS 主线测试版（实验性）与 IMWrt 在过渡固件的「服务 → 固件安装器」中在线选择和刷写。
 
 ## 工作流与发布家族
 
@@ -32,7 +32,7 @@
 适用于 **首次刷入、从原厂/旧布局切换、或更新双启动环境**。顺序固定为：
 
 > **重要：U-Boot 与 GPT 必须成对使用，二者是一套的。**
-> 当前 GPT 布局（p18 `rootfs`、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 3GiB；兼容布局 p29 自适应填满，fnOS 专用布局 p29 固定 10GiB + p30 剩余空间）必须搭配同批发布的双启动 U-Boot（同时识别 p29 自适应与 p29+p30 两种模板）和过渡固件使用。不要混用旧版 U-Boot、旧 GPT 或其他项目的 GPT，否则 GPT 容量适配、分区名与启动槽位可能不一致，导致刷写失败或无法启动。更新 GPT 布局时必须同时重新构建并刷入 U-Boot；对应 Release 以本仓库最新 `gpt-ax1800pro-*` 与 `uboot-ax1800pro-dualboot-*` 为准。
+> 当前 GPT 布局（p18 `rootfs`、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 3GiB；兼容布局 p29 自适应填满，fnOS 专用布局 p29 固定 10GiB + p30 剩余空间）必须搭配支持两种模板的双启动 U-Boot 与过渡固件使用。仓库代码中的统一 `fwgpt` 与 U-Boot failsafe 都已适配兼容 GPT 和 fnOS GPT；但 `build-uboot` 没有定时任务，如果 U-Boot Web failsafe 上传 `gpt-fnos-template.bin` 时提示布局不支持，说明当前 U-Boot Release 尚未包含 fnOS p29/p30 适配，可先在过渡固件安装器的 GPT 卡片中写入 fnOS GPT，或手动触发 `build-uboot` 重新构建并刷入新版 U-Boot。不要混用旧版 U-Boot、旧 GPT 或其他项目的 GPT，否则 GPT 容量适配、分区名与启动槽位可能不一致，导致刷写失败或无法启动。
 
 > **1. 刷 GPT 分区 → 2. 更新双启动 U-Boot → 3. 刷入过渡固件 → 4. 在过渡固件中安装目标系统**
 
@@ -47,7 +47,7 @@
    - U-Boot：`uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin`（Release Tag 为 `uboot-ax1800pro-dualboot-*`）。
    - 过渡固件：`transition-ax1800pro-factory.bin`（首次刷入）或 `transition-ax1800pro-sysupgrade.bin`（已有过渡固件升级）。
 4. **网络与断电**：电脑网线接 LAN 口；刷写 GPT、U-Boot、过渡固件期间严禁断电或拔线。
-5. 写入新 GPT 会改变 p27～p29 分区布局，p27/p28/p29 原有数据会失效；p18 保留给普通固件/IMWrt rootfs，内容不迁移。
+5. 写入新 GPT 会改变 p27～p29（fnOS 布局还包含 p30）分区布局，原有 p27/p28/p29（及 fnOS 布局的 p30）数据会失效；p18 保留给普通固件/IMWrt rootfs，内容不迁移。
 
 ### 第一步：先刷 GPT 分区
 
@@ -67,10 +67,10 @@
 3. 等待页面提示刷写成功；**严禁断电**。完成后重启设备，再次按住复位键到红灯常亮进入新 U-Boot Web failsafe。
 4. 验证新 U-Boot：
    - 首页/固件页应出现重排版后的「U-Boot 双启动」卡片（槽 A/B 双选项卡 + 当前槽高亮），并显示当前启动槽和切换按钮；
-   - 固件升级页出现刷写目标槽选择（槽 A / 槽 B），并显示槽用途说明（槽 A 给普通固件/IMWrt，槽 B 仅给过渡固件）；
+   - 固件升级页出现刷写目标槽选择（槽 A / 槽 B），并显示槽用途说明（槽 A 给普通固件/IMWrt 以及 iNextOS/fnOS 的 p16 内核，槽 B 仅给过渡固件）；
    - 若看不到卡片，说明刷入的不是 `uboot-ipq60xx-jdcloud_re-ss-01-dualboot-*.bin`（Release `uboot-ax1800pro-dualboot-*`）或仍运行旧 U-Boot，重新确认文件后重刷。
    - **U-Boot 与 GPT 是一套的**：如果第一步刷入了新布局 GPT，这一步必须刷配套新版 U-Boot；旧 U-Boot 不认识新 p29 布局。
-5. 此时按新 GPT 的槽位定义：**槽 A = `0:HLOS`（p16）+ `rootfs`（p18，普通固件/IMWrt）；槽 B = `0:HLOS_1`（p17）+ `rootfs_1`（p27，过渡固件）**。过渡固件放槽 B；iNextOS 使用槽 A 的 p16 内核，其内核命令行固定 `root=/dev/mmcblk0p29`，根文件系统始终是 p29。
+5. 此时按新 GPT 的槽位定义：**槽 A = `0:HLOS`（p16）+ `rootfs`（p18，普通固件/IMWrt）；槽 B = `0:HLOS_1`（p17）+ `rootfs_1`（p27，过渡固件）**。过渡固件放槽 B；iNextOS / fnOS 使用槽 A 的 p16 内核，内核命令行固定 `root=/dev/mmcblk0p29`，根文件系统在 p29（fnOS 的 /vol1 存储位于 p30）。
    - **普通固件只用槽 A**：其他 OpenWrt/ImmortalWrt 固件请通过 U-Boot Web 刷到槽 A（写 p16+p18 并绑定 bootconfig=0）；槽 B 仅用于过渡固件，普通固件误选槽 B 会覆盖 p17+p27 过渡环境。
 
 ### 第三步：刷入过渡固件
@@ -85,20 +85,24 @@
 
 #### 场景 B：已有过渡固件，仅升级过渡固件
 
-1. 在过渡固件 Web 的 **系统 → 备份/升级**（或对应升级页面）上传 `transition-ax1800pro-sysupgrade.bin`，不要勾选保留配置（跨大版本建议干净升级）。
-2. 升级会自动重启回到过渡固件；无需重刷 GPT 和 U-Boot。
-3. 如果升级后 U-Boot 槽位仍指向槽 A/旧槽，进入 U-Boot Web failsafe 点击「下次从槽 B 启动」后重启（或确认过渡固件所在槽与目标槽一致）。
+> 过渡固件内 **系统 → 备份与更新** 的标准固件更新入口已在 Bootdeck 中禁用，只提示到 U-Boot 更新过渡固件；不要在过渡固件内通过 sysupgrade 覆盖当前根文件系统。
+
+1. 断电后按住复位键上电，继续按住到红灯常亮进入 U-Boot Web failsafe。
+2. 在 U-Boot **固件升级**页选择刷写目标槽为 **槽 B（p17）**，上传 `transition-ax1800pro-sysupgrade.bin`（或 `transition-ax1800pro-factory.bin`），等待写入完成；U-Boot 会更新 p17 内核槽与 p27 过渡 rootfs，不会改动槽 A 的 p16/p18 或 p28/p29/p30。
+3. 重启回到过渡固件；无需重刷 GPT 和 U-Boot。若升级后启动槽未指向槽 B，可在 U-Boot 页面把下次启动槽切到槽 B 后重启。
 
 #### 场景 C：从过渡固件进入目标系统
 
 过渡固件启动并联网后，进入 **服务 → 固件安装器**：
 
 1. 若尚未写入/确认 GPT，在安装器 GPT 卡片选择对应布局（兼容 GPT 或 fnOS 专用 GPT）：兼容布局供 iNextOS/IMWrt 使用，fnOS 布局供 fnOS 使用。模板与统一 `fwgpt` 均已内置在过渡固件中（不再从 fnOS Release 下载），按实际 eMMC 容量生成并写入主/备 GPT，同时把主/备 BOOTCONFIG 强制设为槽 B，完成后重启固定回到过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
-2. iNextOS / fnOS：选择对应卡片（卡片会显示 Git 当前固件名称与构建时间；fnOS 标注半成品，仅建议测试），可先点 **「预检」**，再点击刷入按钮。正式刷入前会自动预检；安装器会尝试把旧 p29 的 `/etc` 备份到 p28，再格式化 p28/p29，下载并校验对应 Release（fnOS 来自 `leileia-bot/ax1800pro-fnos`，同时校验其 `install-to-emmc.sh` 为 p29 布局，旧 p28 布局 Release 会被拒绝），写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入目标系统，不需要再进 U-Boot 切槽。
-3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「2. 刷入此版本」**；见下一节「IMWrt 单独说明」。
-4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS 安装后手动重启；IMWrt 写入 p16+p18 后自动切换槽 A 并重启。
+2. iNextOS / fnOS：选择对应卡片（卡片会显示 Git 当前固件名称与构建时间；fnOS 标注「实验性」，仅建议测试），可先点 **「预检」**，再点击 **「刷入此版本」**。正式刷入前会自动预检，并按目标校验 GPT 布局（iNextOS 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT；布局不符会直接拒绝并提示先切换 GPT）：
+   - **iNextOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29；下载并校验 `leileia-bot/ax1800pro-iNextOS` 最新 Release（含 `install-to-emmc.sh` 必须为 p29 自适应布局），写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS。
+   - **fnOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29 与 p30；下载并校验 `leileia-bot/ax1800pro-fnos` 最新 Release（要求 `install-to-emmc.sh` 为 p29 固定 10GiB + p30 布局，旧 p28 布局或布局不匹配的 Release 会被拒绝），写入 p16 内核和 p29 rootfs，保留 p17+p27 过渡固件和 p18，切回槽 A；完成后手动重启即可，默认 SSH `root/root`，默认 WiFi AP 与管理页见下文默认值说明。
+3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「刷入此版本」**；见下一节「IMWrt 单独说明」。
+4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS / fnOS 安装后手动重启；IMWrt 写入 p16+p18 后自动切换槽 A 并重启。
 
-### 从 iNextOS 返回过渡固件（槽 B）
+### 从目标系统返回过渡固件（槽 B）
 
 iNextOS 中没有过渡固件的 `fwgpt` 命令，但新构建的 iNextOS 已内置 `switch-bootslot-inextos.py`（路径 `/usr/local/sbin/switch-bootslot-inextos.py`），在 iNextOS SSH 中直接运行即可把主/备 BOOTCONFIG 的 `0:HLOS`、`rootfs`、`0:WIFIFW` 同步设回槽 B（不会自动重启）：
 
@@ -107,12 +111,17 @@ python3 /usr/local/sbin/switch-bootslot-inextos.py 1
 sync
 ```
 
-看到 `bootslot=1 written, matched=3` 后手动执行 `reboot`，即可回到槽 B（p17+p27）过渡固件；把参数改为 `0` 则切回槽 A（iNextOS）。旧镜像若还没有该脚本，可先从本仓库上传 `scripts/switch-bootslot-inextos.py` 到设备，或直接通过 U-Boot Web failsafe 切回槽 B。如果 iNextOS 无法启动，仍通过 U-Boot Web failsafe 切回槽 B。
+看到 `bootslot=1 written, matched=3` 后手动执行 `reboot`，即可回到槽 B（p17+p27）过渡固件；把参数改为 `0` 则切回槽 A（iNextOS）。旧镜像若还没有该脚本，可先从本仓库上传 `scripts/switch-bootslot-inextos.py` 到设备，或直接通过 U-Boot Web failsafe 切回槽 B。
+
+fnOS 当前未内置切槽脚本；需要返回过渡固件时，断电后按住复位键上电，继续按住到红灯常亮进入 U-Boot Web failsafe，把下次启动槽切回槽 B 后重启即可。任何目标系统无法启动时，也都可通过 U-Boot Web failsafe 切回槽 B。
 
 ### 刷机后检查
 
-- 重启进入 iNextOS 后：确认 p29 根文件系统已自动扩容；p28 挂载到 `/downloads`；WiFi/网络接口正常。
-- 重启进入 IMWrt 后：确认 p28 挂载为离线 kmod 源、p29 挂载为数据盘。
+- 重启进入 iNextOS 后：确认 p29 根文件系统已自动扩容；p28 挂载到 `/downloads`；WiFi/网络接口正常。首次启动默认 WiFi（以最新构建为准）：SSID `iNextOS-WiFi`、密码 `12345678`、5GHz CN 信道 36 / 80MHz；Web 切到 2.4GHz 时固定 CN 信道 1 / 20MHz；同一时间仅启用一个 AP。
+- 重启进入 fnOS 后：确认 p29 自动扩容为 10GiB 系统 rootfs、p30 挂载为 `/vol1` 存储；默认 SSH `root/root`；默认启用 5G/2.4G WiFi AP（SSID `AX1800Pro-fnOS`，WiFi 管理页 `http://192.168.1.1:8099`，默认登录 `admin / fnoswifi`）；最新构建默认 5G CN 信道 36 / 80MHz（VHT80）、2.4G CN 信道 1 / 20MHz、WPA2 密码 `12345678`。
+- 重启进入 IMWrt 后：确认 p28 挂载为离线 kmod 源、p29 挂载为数据盘；WiFi-YES 最新构建首启默认 5G CN 信道 36 HE80 / 2.4G CN 信道 1 HE20，双频同名 SSID `✈`，WPA2-PSK 密码 `12345678`。
+
+> **关于默认值版本差异**：以上 WiFi 默认值对应各固件仓库当前 `main` 代码；GitHub 上最新 Release 如果是在统一 WiFi 默认值之前构建的旧包（例如当前仍停留在旧时间戳的 fnOS / IMWrt / iNextOS Release），实际默认 SSID、信道或密码可能仍是旧值。首次连接请以目标系统的 WiFi 管理页或实际配置为准；重新触发构建并发布后才会应用新默认值。
 - 若无法启动：断电后按住复位键上电，继续按住到红灯常亮，进入 U-Boot Web failsafe，查看当前启动槽并切回槽 B 进入过渡固件重新安装；不要反复插拔电源。若过渡固件能启动但卡死，同样按住复位到红灯常亮即可回到 U-Boot（不会再次被送进槽 B）。
 
 ## IMWrt 单独说明
@@ -120,8 +129,8 @@ sync
 IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器** 完成，但安装行为与 iNextOS 不同：
 
 - 入口选择 **IMWrt WiFi-YES** 或 **IMWrt WiFi-NO**，安装器会自动取 `ax1800pro-IMWrt` 对应变体的最新时间戳 Release。
-- 安装器先格式化 p28 和 p29，再下载 sysupgrade 与同批 `kmod-*.zip`，解压 kmod 到 `/mnt/mmcblk0p28/` 根目录（先清空旧 `packages/` 再解压，供开机后的 `file:///mnt/mmcblk0p28/packages/packages.adb` 本地离线源使用）。
-- 安装器把该 sysupgrade 包解包，取出其中的 `kernel` 与 `root` 直接写入 p16 内核槽和 p18 rootfs 槽（不依赖 `sysupgrade` 的分区选择），写完后再用 `fwgpt bootslot 0` 把启动槽切回槽 A 并**自动重启**；p29 保持为空 ext4 数据盘，开机自动挂载到 `/mnt/mmcblk0p29`，p27 过渡固件保持不动。
+- 安装器按 `fwinstaller` 实际顺序执行：先格式化 p28 并挂载，尝试把旧 `/etc/config` 备份到 p28，再格式化 p29；随后下载 sysupgrade 与同批 `kmod-*.zip`，解压 kmod 到 `/mnt/mmcblk0p28/` 根目录（先清空旧 `packages/` 再解压，供开机后的 `file:///mnt/mmcblk0p28/packages/packages.adb` 本地离线源使用）。
+- 安装器把该 sysupgrade 包解包，取出其中的 `kernel` 与 `root` 直接写入 p16 内核槽和 p18 rootfs 槽（不依赖 `sysupgrade` 的分区选择），写完后再用 `fwgpt bootslot 0` 把启动槽切回槽 A 并**自动重启**；p29 保持为空 ext4 数据盘，IMWrt 首次启动后自动挂载到 `/mnt/mmcblk0p29`，p27 过渡固件保持不动。
 - 变体差异、首次使用配置、kmod 离线源和构建细节见 [`ax1800pro-IMWrt`](https://github.com/leileia-bot/ax1800pro-IMWrt) 仓库 README。
 
 ## SSH 等价操作（过渡固件内）
@@ -129,10 +138,13 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 ```sh
 /usr/sbin/fwinstaller status
 /usr/sbin/fwinstaller dashboard                         # 主页只读状态数据（CPU/温度/内存/eMMC/分区/系统）
-/usr/sbin/fwinstaller preflight inextos-mainline [tag]   # 安装前预检
-/usr/sbin/fwinstaller gpt inextos
+/usr/sbin/fwinstaller preflight inextos-mainline [tag]   # 安装前预检（兼容 GPT）
+/usr/sbin/fwinstaller preflight fnos-mainline [tag]     # fnOS 安装前预检（fnOS 专用 GPT）
+/usr/sbin/fwinstaller gpt inextos    # 写入兼容 GPT 并强制切槽 B
+/usr/sbin/fwinstaller gpt fnos       # 写入 fnOS 专用 GPT（p29 10GiB + p30）并强制切槽 B
 # 手动 reboot 回到过渡固件
 /usr/sbin/fwinstaller start inextos-mainline [tag]
+/usr/sbin/fwinstaller start fnos-mainline [tag]   # fnOS 安装（需 fnOS 专用 GPT）
 /usr/sbin/fwinstaller start imwrt-yes [tag]     # 或 imwrt-no；默认取最新时间戳 Release
 /usr/sbin/fwinstaller start-local imwrt-yes /mnt/mmcblk0p28/upload/imwrt-yes [tag]
 /usr/sbin/fwinstaller start-openwrt /mnt/mmcblk0p28/upload/sysupgrade.bin   # 也可直接传 factory.bin（FIT+squashfs）
@@ -150,17 +162,18 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - Web failsafe 空闲红灯常亮，上传/处理中蓝灯常亮，成功绿灯常亮，失败红灯常亮；9008 / `failsafe` 环境变量兜底保留。
 - Web failsafe 固件刷写页新增刷写目标槽（槽 A `0:HLOS`+`rootfs`，槽 B `0:HLOS_1`+`rootfs_1`）以及启动槽切换按钮；`/bootslot` 接口读写 `bootconfig`。
 - Web failsafe 界面已重排版：顶部状态栏 + 深色侧栏，系统信息页为双卡仪表盘 + 双启动卡片 + 分区通栏，固件/ART 等上传页为 8/4 工作台布局，移动端自动单列；「U-Boot 双启动」卡片提供槽 A/B 双选项卡、当前槽高亮与刷写目标选择。
-- Web failsafe 上传 GPT 时自动按本机 eMMC 容量调整 p29 结束扇区、修正保护性 MBR，并同时写入主 GPT（LBA0–33）和盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G。
-- 槽 B 配合 GPT：p18 命名 `rootfs` 留给普通固件/IMWrt，p20 命名 `rootfs_legacy`，p27 命名 `rootfs_1` 放 1GiB 过渡固件，p16/p17 各扩容至 64MiB。
-- 过渡安装器安装 iNextOS 时只写 p16+p29、保留 p17/p18/p27，完成后用 `fwgpt bootslot 0` 自动切回槽 A；因此从 p17 过渡固件安装完 iNextOS 重启即进入 p16，无需再次进 U-Boot 切槽。
+- Web failsafe 上传 GPT 时自动按本机 eMMC 容量适配模板并修正保护性 MBR，同时写入主 GPT（LBA0–33）和盘尾备份 GPT（N-33..N-1），兼容 64G / 128G / 256G：兼容模板保持 p1–p28 不变并把 p29 扩展到 last usable LBA；fnOS 模板保持 p29 固定 10GiB，把 p30 扩展到 last usable LBA。
+- 槽 B 配合 GPT：p18 命名 `rootfs` 留给普通固件/IMWrt，p20 命名 `rootfs_legacy`，p27 命名 `rootfs_1` 放 1GiB 过渡固件，p16/p17 各扩容至 64MiB；fnOS 专用布局另将 p29 固定为 10GiB `rootfs_large`，p30 命名 `fnos_data` 作为 `/vol1` 存储。
+- 过渡安装器安装 iNextOS / fnOS 时只写 p16+p29、保留 p17/p18/p27，完成后用 `fwgpt bootslot 0` 自动切回槽 A；因此从 p17 过渡固件安装完目标系统重启即进入 p16，无需再次进 U-Boot 切槽。
 
 ## 过渡固件说明
 
 - 基于 OpenWrt `main` 快照的 6.18 内核与上游亚瑟 DTS，每次构建再从 kernel.org 解析最新 6.18.x longterm 小版本，保留 BTF/eBPF/KPROBES。
 - 内置 DaeStudio：`daed-next` 面板、`dae` 数据面及 GeoIP/GeoSite。
-- 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成主/备份 GPT，并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
-- 安装 iNextOS / IMWrt 前会先尝试备份旧配置并格式化 p28、p29；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
+- 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成兼容 / fnOS 两套主/备 GPT（写 GPT 后自动把主/备 `BOOTCONFIG` 强制设为槽 B），并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
+- 安装 iNextOS / fnOS / IMWrt 前都会先格式化 p28 并挂载，再尝试备份旧配置到 p28，然后格式化 p29（fnOS 还会格式化 p30 为 `fnos_data`）；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、fnOS 主线测试版（实验性）、IMWrt WiFi-YES / WiFi-NO。
 - 过渡固件启动后由 `S99p29-automount` 检查 p29：已有有效文件系统则自动挂载到 `/mnt/mmcblk0p29`，仍为 raw 时跳过并记录日志，不自动格式化。
+- 过渡固件默认 WiFi：5G CN 信道 36 HE80、2.4G CN 信道 1 HE20，WPA2-PSK 密码 `12345678`；管理地址 `http://192.168.1.1`，默认 `root` 空密码；系统 → 备份与更新页的标准固件更新入口已禁用，更新过渡固件请在 U-Boot 内操作，更新普通固件请在固件安装器内操作。
 - 内置自研 **Bootdeck** 深色恢复主题与移动端适配；主页数据来自只读 `fwinstaller dashboard`，界面布局与维护细节见 [CHANGELOG.md](CHANGELOG.md)。
 - `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `main` 快照并从 kernel.org 解析最新 6.18.x longterm 内核，同时通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`；Bootdeck 主题随仓库本地构建，不再从上游覆盖；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro.manifest`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`（构建配置未启用 initramfs，不发布 initramfs.itb）。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。
@@ -175,6 +188,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 ## 固件安装器与 Bootdeck 概览
 
 - 安装器采用 Bootdeck 三段式 deck：**系统安装**、**启动与槽位**、**维护与日志**；顶部状态总览显示当前启动槽、GPT 布局、内核、eMMC 健康与槽 A / 槽 B 校验状态。
-- 系统安装支持 iNextOS 主线测试版、IMWrt WiFi-YES / WiFi-NO、普通 OpenWrt / ImmortalWrt；GitHub 固件直连拉取，普通固件支持本地上传或网址下载；安装前支持一键预检，切槽前校验目标槽内核与 rootfs。
-- 启动与槽位支持槽 A / B 切换、设为默认启动槽与立即重启；维护与日志支持安装进度、配置备份恢复、安装历史与原始日志导出。危险操作使用主题内确认弹窗。
+- 系统安装支持 iNextOS 主线测试版、fnOS 主线测试版（实验性）、IMWrt WiFi-YES / WiFi-NO、普通 OpenWrt / ImmortalWrt；GitHub 固件直连拉取，普通固件支持本地上传或网址下载；安装前支持一键预检并按目标校验 GPT 布局（iNextOS/IMWrt 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT），切槽前校验目标槽内核与 rootfs；完成弹窗会提示是否需要手动重启。
+- GPT 卡片支持一键切换/重写兼容 GPT（p29 自适应）与 fnOS 专用 GPT（p29 10GiB + p30），写入主/备 GPT 后自动强制槽 B。
+- 主页动态展示槽 A/B、已安装系统、p1–p30 分区表（含 fnOS p30 存储）、eMMC 健康与内存/CPU/温度；启动与槽位支持槽 A / B 切换、设为默认启动槽与立即重启；维护与日志支持安装进度、配置备份恢复、安装历史与原始日志导出。危险操作使用主题内确认弹窗。
 - 详细界面调整、功能增强与版本维护记录统一见 [CHANGELOG.md](CHANGELOG.md)。

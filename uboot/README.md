@@ -7,9 +7,10 @@
 
 U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 
-- 本 U-Boot 的 GPT 上传适配逻辑固定处理分区表第 29 项（p29），要求 GPT 模板为当前 `gpt-ax1800pro-*` 布局：p18 `rootfs`（普通固件/IMWrt）、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 `UserData` 3GiB、p29 `rootfs_large` 自适应填满剩余空间。
+- 本 U-Boot 的 GPT 上传适配逻辑同时识别两套 `gpt-ax1800pro-*` 模板：兼容模板保持 p18 `rootfs`（普通固件/IMWrt）、p20 `rootfs_legacy`、p27 `rootfs_1` 1GiB 过渡固件、p28 `UserData` 3GiB、p29 `rootfs_large` 自适应填满剩余空间；fnOS 模板保持 p29 `rootfs_large` 固定 10GiB，并把新增的 p30 `fnos_data` 扩展到 last usable LBA。
 - 不要用旧 U-Boot 配新 GPT，也不要用本 U-Boot 配旧布局或其他项目的 GPT；混用会导致 GPT 边界适配、分区名或槽位定位错误，可能刷写失败或无法启动。
 - 每次修改 GPT 布局，必须同时重新构建并刷入本 U-Boot；过渡固件也要使用同仓库配套版本。
+- 如果当前 U-Boot Release 早于 fnOS GPT 适配（`build-uboot` 无定时任务，需要手动触发或等待 `uboot/**` 变更构建），可先在过渡固件安装器的 GPT 卡片写入 fnOS GPT，无需从 U-Boot 上传 fnOS 模板；需要从 U-Boot Web 上传 `gpt-fnos-template.bin` 时，请先重新构建并刷入包含 fnOS p29/p30 适配的新版 U-Boot。
 
 ## 复位键 + LED 恢复入口（不读秒、不永久改 BOOTCONFIG）
 
@@ -43,8 +44,8 @@ U-Boot 和 GPT 模板是一套双启动布局，必须成对更新：
 - 上传 firmware 时可选刷写目标：
   - 槽 A：写 `0:HLOS` + `rootfs`，绑定 `bootconfig set firmware 0`；
   - 槽 B：写 `0:HLOS_1` + `rootfs_1`，绑定 `bootconfig set firmware 1`。
-- 刷写目标槽用途：**槽 A（p16+p18）给普通固件 / IMWrt；槽 B（p17+p27）只给过渡固件**。普通固件请选槽 A；目前槽 B 仅拒绝 JDCloud 官方多分区固件（`FW_TYPE_JDCLOUD`），普通 FIT/Sysupgrade 固件误选槽 B 仍会写入 p17+p27 并覆盖过渡固件，页面已加说明提示。
-- 上传 GPT 时自动按本机 eMMC 实际容量适配过渡 GPT 模板：保持 p1–p28 不变，把 p29 结束扇区扩展到 last usable LBA（N-34），同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
+- 刷写目标槽用途：**槽 A（p16+p18）给普通固件 / IMWrt，以及 iNextOS / fnOS 的 p16 内核启动（rootfs 在 p29）；槽 B（p17+p27）只给过渡固件**。普通固件请选槽 A；目前槽 B 仅拒绝 JDCloud 官方多分区固件（`FW_TYPE_JDCLOUD`），普通 FIT/Sysupgrade 固件误选槽 B 仍会写入 p17+p27 并覆盖过渡固件，页面已加说明提示。
+- 上传 GPT 时自动按本机 eMMC 实际容量适配模板：兼容模板保持 p1–p28 不变并把 p29 扩展到 last usable LBA（N-34），fnOS 模板把 p30 扩展到 last usable LBA；同步修正保护性 MBR，并写入主 GPT（LBA0–33）和盘尾备份 GPT（LBA N-33..N-1），兼容 64G / 128G / 256G。
 - 首页（sysinfo）也显示当前槽与切换按钮。
 - 原有 Web failsafe、Webterm、Web 上传固件流程保留；新增前端脚本与排版样式约 9KiB（gzip），U-Boot 未填充体积约 509KiB（640KiB 槽，余量仍超过 120KiB）。
 
@@ -68,14 +69,14 @@ U-Boot `bootipq` 不是按 `0:HLOS` 的 bootconfig 值选内核，而是按 `roo
 
 主线 iNextOS 内核带 `CONFIG_CMDLINE_FORCE`，固定 `root=/dev/mmcblk0p29`，所以槽 A 从 p16 启动时忽略 U-Boot 传入的 rootfs 参数；过渡固件遵循 U-Boot 的 `rootfs_1` 参数。
 
-当前 GPT 把 p18 命名 `rootfs`（留给普通固件 / IMWrt sysupgrade）、p20 命名 `rootfs_legacy`、p27 命名 `rootfs_1`（1GiB 过渡固件 rootfs），p28 `UserData` 3GiB、p29 `rootfs_large` 填满剩余空间。这样 `rootfs=1` 会启动 p17 内核并挂载 p27 的过渡 rootfs，`rootfs=0` 会启动 p16 内核并挂载 p18 的普通固件 rootfs。GPT 模板与安装器已同步到该双启动布局。
+当前双启动 GPT 把 p18 命名 `rootfs`（留给普通固件 / IMWrt sysupgrade）、p20 命名 `rootfs_legacy`、p27 命名 `rootfs_1`（1GiB 过渡固件 rootfs）、p28 `UserData` 3GiB；兼容布局把 p29 `rootfs_large` 填满剩余空间，fnOS 专用布局把 p29 `rootfs_large` 固定为 10GiB 系统分区，p30 `fnos_data` 填满剩余空间作为 `/vol1` 存储。这样 `rootfs=1` 会启动 p17 内核并挂载 p27 的过渡 rootfs，`rootfs=0` 会启动 p16 内核并挂载 p18 的普通固件 rootfs（iNextOS / fnOS 内核始终从 p29 挂载根文件系统）。GPT 模板与安装器已同步到该双启动布局。
 
 ## 无 TTL 使用
 
 1. 按住复位键上电：蓝灯慢闪时松手 = 临时尝试槽 B 过渡固件；继续按住到红灯常亮 = 进入 `http://192.168.1.1` 的 U-Boot Web failsafe。若过渡固件卡死，同样按住复位到红灯常亮即可回到 Web failsafe。
 2. 在“固件升级”页选择刷写目标槽并上传固件；成功后自动将所选槽设为下次启动项。上传 GPT 模板时会自动按本机 eMMC 容量调整 p29 并写入主/备 GPT。
 3. 切换启动槽不需要刷固件，直接点“下次从槽 A/B 启动”，重启生效。
-4. **从槽 B（p17+p27）过渡固件安装 iNextOS**：新版过渡固件的安装器只写 p16 内核和 p29 rootfs，**不改 p17/p18/p27**；写完用 `fwgpt bootslot 0` 把 bootconfig 的 `0:HLOS`/`rootfs`/`0:WIFIFW` 切回 0（槽 A），手动重启直接进入 p16 的 iNextOS。这样 p17+p27 过渡固件始终保留，不需要再进 U-Boot 切回 p16。
+4. **从槽 B（p17+p27）过渡固件安装 iNextOS / fnOS**：新版过渡固件的安装器只写 p16 内核和 p29 rootfs，**不改 p17/p18/p27**；fnOS 还会初始化 p30 为 `/vol1` 存储。写完用 `fwgpt bootslot 0` 把 bootconfig 的 `0:HLOS`/`rootfs`/`0:WIFIFW` 切回 0（槽 A），手动重启直接进入 p16 的 iNextOS / fnOS。这样 p17+p27 过渡固件始终保留，不需要再进 U-Boot 切回 p16。
    - 注意：旧版过渡固件没有这个自动切槽，且旧版 `install-to-emmc.sh` 会同步覆盖 p17；必须先更新到包含新安装器的过渡固件（随 GPT 双启动布局一起构建发布）。
 5. 纯 FIT（如 iNextOS `inextos-kernel.itb`，无附加 rootfs）仍可通过 Webterm 上传后执行 `flash 0:HLOS` 或 `flash 0:HLOS_1`（上传会设置 `fileaddr/filesize`）。
 

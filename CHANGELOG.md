@@ -2,13 +2,21 @@
 
 本文件集中记录 `ax1800pro-transition` 的界面增强、固件安装器功能改动与维护记录；当前刷机流程与使用说明见 [README.md](README.md)。
 
+
+## 固件安装器 1.4.4：四仓库一致性核查与说明修正
+
+- **主页识别 fnOS 与 p30 分区**：`fwinstaller dashboard` 新增 fnOS 系统识别（p29 rootfs + p16 内核），槽 A 说明改为 p29 系统 rootfs + p30 `/vol1` 存储并列出 p30 数据行；分区表循环从 p1–p29 扩展到 p1–p30，p29 角色按兼容/fnOS 布局动态显示；Bootdeck 主页高亮与说明同步补上 p30 和 iNextOS/fnOS 根文件系统。
+- **GPT 写入前卸载 p30**：`fwinstaller gpt` 重写 GPT 前除 p28/p29 外也尝试卸载 p30，避免 fnOS 布局下 p30 被占用导致写入失败；槽 A/B 卡片数据容量随状态刷新更新。
+- **安装文案与实际顺序对齐**：iNextOS/fnOS/IMWrt/普通 OpenWrt 的卡片与确认弹窗统一改为实际顺序——先格式化 p28 并挂载，再备份旧配置到 p28，再格式化 p29（fnOS 还格式化 p30）；明确普通 OpenWrt 的 p29 由用户手动挂载，IMWrt 由目标系统首次启动自动挂载；fnOS 确认弹窗与卡片补上 p30 格式化与 `/vol1` 存储说明。
+- **说明更贴切**：用户可见的“fnOS 半成品”统一改为“fnOS 主线测试版（实验性）”；README、`uboot/README.md` 与 Release 说明补全 fnOS 相关布局、GPT/U-Boot 适配边界、默认 WiFi 与旧 Release 默认值差异提示；场景 B 更正为在 U-Boot Web failsafe 槽 B 更新过渡固件（Web 内标准升级入口已被 Bootdeck 禁用），并移除过时的“sysupgrade.bin 用于内部升级”说明。
+- **构建门禁**：增加 fnOS 系统识别、p30 展示、无“半成品”旧称谓、fnOS p30 格式化/槽位文案检查。
 ## Bootdeck 主题与界面记录
 
 内置自研 **Bootdeck** 恢复主题（`package/luci-theme-bootdeck`，不依赖上游主题包，也不集成 Vantage）：深色 bootloader 控制台外观，桌面左侧固定导航采用卡片式布局——「主页」卡片位于「固件安装器」卡片（显示实时槽位与空闲/执行状态）上方，状态/系统/服务/网络四项折叠菜单收进统一导航卡片（首次进入默认全部折叠，只记忆手动展开过的分类），底部「退出」为独立卡片；固定底部「安装系统 / 重启设备」，移动端抽屉菜单 + 底部快捷栏（主页 / 安装系统 / 网络 / 重启），顶栏通过轻量 `fwinstaller quick-status` 实时显示当前启动槽（兼容 PARTUUID 根设备），独立登录页，支持深色 / 浅色 / 跟随系统切换；LuCI 轮询「刷新中」提示固定显示在顶栏下方，不再遮挡右上角主题/退出按钮；页面加载占位文案改为「正在读取页面内容… / 正在读取固件安装器…」，侧栏槽位读取失败时显示「槽位状态读取失败」而不是永久「读取启动槽…」；LuCI 内置「重启」保持原位置（系统 → 重启），不挪到服务。
 
 ## Bootdeck 恢复控制台与启动槽控制
 
-- **主页（`admin/home`）**：Bootdeck 新增系统主页，直接集成在 `luci-app-fwinstaller` 中，无额外插件依赖（`e2fsprogs + blkid + kmod-fs-ext4` 已随安装器打包）。数据来自只读的 `fwinstaller dashboard`（不联网、不写分区）：显示当前启动槽/GPT/运行时间、CPU 型号/核心/负载/调频/温度、内存与根文件系统占用、eMMC Life Time/Pre-EOL/dmesg 报错与容量、eMMC 启动槽与工作区（槽 A 在上且为可变启动槽：普通固件 p16 + p18、p18 为数据盘，或 iNextOS p16 + p29、p29 为数据盘，随当前系统动态显示对应数据盘；槽 B 过渡固件、p28 下载工作区），以及 p1–p29 完整分区表（名称、容量、文件系统、挂载与占用）；页面每 10 秒自动刷新，也可手动刷新。
+- **主页（`admin/home`）**：Bootdeck 新增系统主页，直接集成在 `luci-app-fwinstaller` 中，无额外插件依赖（`e2fsprogs + blkid + kmod-fs-ext4` 已随安装器打包）。数据来自只读的 `fwinstaller dashboard`（不联网、不写分区）：显示当前启动槽/GPT/运行时间、CPU 型号/核心/负载/调频/温度、内存与根文件系统占用、eMMC Life Time/Pre-EOL/dmesg 报错与容量、eMMC 启动槽与工作区（槽 A 在上且为可变启动槽：普通固件/IMWrt p16 + p18（p18 为 rootfs 或数据盘）、iNextOS p16 + p29（p29 系统 rootfs、p28 下载分区）或 fnOS p16 + p29（p29 系统 rootfs、p30 `/vol1` 存储），随当前系统动态显示对应数据盘与存储行；槽 B 过渡固件、p28 下载工作区），以及 p1–p30 完整分区表（p30 存在时为 fnOS `/vol1` 存储；名称、容量、文件系统、挂载与占用）；页面每 10 秒自动刷新，也可手动刷新。
 
 > 「固件安装器」的 iNextOS 系列只保留 **iNextOS 主线测试版**（`leileia-bot/ax1800pro-iNextOS`），使用 p28/p29 布局，只写 p16+p29 并保留槽 B（p27 过渡固件）。
 

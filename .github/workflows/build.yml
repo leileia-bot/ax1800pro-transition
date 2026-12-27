@@ -204,7 +204,11 @@ jobs:
           grep -Fq '"$FWGPT" bootslot 1' "$FW_BIN" || { echo "ERROR: fwinstaller 写 GPT 后缺少强制切槽 B 逻辑"; exit 1; }
           grep -Fq '主/备 BOOTCONFIG 已强制设为槽 B' "$FW_JS" || { echo "ERROR: fwinstaller 前端 GPT 完成提示缺少强制槽 B 说明"; exit 1; }
           grep -q 'check_install_layout' "$FW_BIN" || { echo "ERROR: fwinstaller start 缺少按目标校验 GPT 布局逻辑"; exit 1; }
+          grep -q 'unmount_partition mmcblk0p30' "$FW_BIN" || { echo "ERROR: fwinstaller 写 GPT 前缺少 p30 卸载保护"; exit 1; }
+          grep -q 'a_mode="fnos"' "$FW_BIN" && grep -q 'role="fnOS 存储' "$FW_BIN" || { echo "ERROR: fwinstaller 主页未识别 fnOS 系统或未展示 p30 存储"; exit 1; }
           ! grep -q '未启用 fnOS WiFi AP' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 弹窗仍写着未启用 WiFi AP"; exit 1; }
+          ! grep -q '半成品' "$FW_JS" || { echo "ERROR: fwinstaller 页面仍残留半成品旧称谓"; exit 1; }
+          grep -q '然后格式化 p29 与 p30' "$FW_JS" && grep -q 'fnOS 存储' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 弹窗/槽位说明未写清 p30 存储"; exit 1; }
           grep -q 'of=/dev/mmcblk0p18' "$FW_BIN" && grep -q 'of=/dev/mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少 IMWrt p16+p18 或 iNextOS p16+p29 直接写入逻辑"; exit 1; }
           grep -q 'inextos-mainline' "$FW_JS" && grep -q 'imwrt-yes' "$FW_JS" && grep -q 'imwrt-no' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }
@@ -494,11 +498,11 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
 
-          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT} + kernel.org 最新 ${KERNEL_SERIES}.x longterm），槽 B 过渡固件（p17 + p27），保留 p18/p28/p29 分区布局。
-          - 配套：必须与本仓库同批 GPT 模板、双启动 U-Boot 成对使用；刷写与回退步骤见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。
-          - 内置固件安装器：支持 iNextOS 主线测试版、IMWrt WiFi-YES/WiFi-NO、普通 OpenWrt/ImmortalWrt；提供安装前预检、切槽校验、配置备份恢复与安装历史。
-          - 内置 Bootdeck 主题、p29 自动挂载；代理面板 DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} + dae v${PLUGIN_DAE_VERSION}，端口 :2023）。
-          - 管理地址 http://192.168.1.1，默认 root 空密码；U-Boot Web 刷 transition-ax1800pro-factory.bin，sysupgrade.bin 用于过渡固件内部升级。
+          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT} + kernel.org 最新 ${KERNEL_SERIES}.x longterm），槽 B 过渡固件（p17 + p27），保留 p18/p28/p29 分区；同时适配兼容 GPT（p29 自适应）与 fnOS 专用 GPT（p29 固定 10GiB + p30 存储）。
+          - 配套：必须与包含两种模板适配逻辑的双启动 U-Boot、本仓库最新 GPT 模板成对使用；刷写与回退步骤见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。
+          - 内置固件安装器：支持 iNextOS 主线测试版、fnOS 主线测试版（实验性）、IMWrt WiFi-YES/WiFi-NO、普通 OpenWrt/ImmortalWrt；提供 GPT 布局切换（兼容/fnOS，写 GPT 后强制槽 B）、安装前预检与按目标布局校验、切槽校验、配置备份恢复与安装历史。
+          - 默认 WiFi：5G CN 信道 36 HE80、2.4G CN 信道 1 HE20，WPA2-PSK 密码 12345678；内置 Bootdeck 主题、p29 自动挂载；代理面板 DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} + dae v${PLUGIN_DAE_VERSION}，端口 :2023）。
+          - 管理地址 http://192.168.1.1，默认 root 空密码；首次刷入用 U-Boot Web 槽 B 刷 transition-ax1800pro-factory.bin；升级过渡固件请在 U-Boot Web 槽 B 上传 sysupgrade.bin（Bootdeck 已禁用内部标准固件更新入口）。
           - 详细界面与维护记录见 [CHANGELOG.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/CHANGELOG.md)。"
           gh release create "$RELEASE_TAG" release/* \
             --repo "$GITHUB_REPOSITORY" \

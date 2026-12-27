@@ -45,8 +45,8 @@
 				<p>双启动槽 B 维护环境：安装固件、切换启动槽、恢复配置，都在一个控制台里完成。</p>
 				<div class="bd-login-facts">
 					<span class="bd-login-fact">槽 B · p17 内核 + p27 rootfs_1</span>
-					<span class="bd-login-fact">p28 下载区 · p29 数据盘</span>
-					<span class="bd-login-fact">支持 iNextOS / IMWrt / factory.bin</span>
+					<span class="bd-login-fact">p28 下载区 · p29 系统/数据盘 · p30 fnOS 存储</span>
+					<span class="bd-login-fact">支持 iNextOS / fnOS / IMWrt / factory.bin</span>
 				</div>
 			</div>
 			<div class="bd-login-hero-foot">{{ entityencode(dist, true) }} · 192.168.1.1</div>

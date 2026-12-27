@@ -175,6 +175,7 @@ return view.extend({
 		var setupBar, setupTitle, setupSub, setupBadge, setupCard, btnGpt;
 		var fnosSetupTitle, fnosSetupSub, fnosSetupBadge, fnosSetupCard, btnGptFnos;
 		var slotAEl, slotBEl;
+		var slotFactEls = {};
 		var btnBootA, btnBootB, btnPinA, btnPinB, btnReboot;
 		var emptyEl, resultEl, taskListEl, preflightEl, logEl, logDetails, progressStatusEl;
 		var historyEl, backupsEl, btnReloadHist, btnRestoreInx, btnRestoreFnos, btnRestoreImwrt;
@@ -394,7 +395,7 @@ return view.extend({
 			if (setupBar && setupTitle && setupSub && btnGpt) {
 				if (legacyOk) {
 					setupTitle.textContent = '兼容 GPT 已就绪';
-					setupSub.textContent = 'p27 过渡 1 GiB · p28 下载区 3 GiB · p29 数据盘 ' + (st.p29_gib || '?') + ' GiB。适用于 iNextOS、IMWrt 与普通 OpenWrt。';
+					setupSub.textContent = 'p27 过渡 1 GiB · p28 下载区 3 GiB · p29 ' + (st.p29_gib || '?') + ' GiB（iNextOS 系统 / IMWrt 数据盘）。适用于 iNextOS、IMWrt 与普通 OpenWrt。';
 					btnGpt.textContent = '重写兼容 GPT';
 					btnGpt.className = 'rcf-btn ghost';
 					if (setupBadge) { setupBadge.textContent = '当前布局'; setupBadge.className = 'rcf-badge teal'; }
@@ -456,6 +457,12 @@ return view.extend({
 					validChip.className = 'rcf-chip ' + (ok ? 'ok' : 'bad');
 				}
 			});
+			var slotBFactData = slotFactEls.B && slotFactEls.B['下载 / 数据'];
+			if (slotBFactData) {
+				slotBFactData.textContent = fnosOk
+					? ('p28 3 GiB · p29 10 GiB 系统 · p30 ' + (st.p30_gib || '—') + ' GiB 存储')
+					: ('p28 3 GiB · p29 ' + (st.p29_gib || '—') + ' GiB');
+			}
 
 			/* Git 当前固件与构建时间 */
 			setGitInfo(tagInfoInx, st.inextos_mainline_tag || '', st.inextos_tag_state || '');
@@ -807,7 +814,7 @@ return view.extend({
 			if (sys === 'imwrt-yes') return 'IMWrt WiFi-YES';
 			if (sys === 'imwrt-no') return 'IMWrt WiFi-NO';
 			if (sys === 'inextos-mainline' || sys.indexOf('inextos') === 0) return 'iNextOS 主线测试版';
-			if (sys === 'fnos-mainline' || sys.indexOf('fnos') === 0) return 'fnOS 主线测试版（半成品）';
+			if (sys === 'fnos-mainline' || sys.indexOf('fnos') === 0) return 'fnOS 主线测试版（实验性）';
 			return sys;
 		}
 		function startFw(sys) {
@@ -830,13 +837,13 @@ return view.extend({
 				var msg, title;
 				if (sys.indexOf('imwrt-') === 0) {
 					title = '刷入 ' + name + '？';
-					msg = '版本：最新 Release\n\n将先尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
+					msg = '版本：最新 Release\n\n将先格式化 p28 并挂载，再尝试把旧 /etc/config 备份到 p28/fwinstaller-backup，然后格式化 p29；下载 sysupgrade 与同批 kmod，将 kmod 解压到 /mnt/mmcblk0p28/packages/，然后把 kernel/root 直接写入 p16 内核与 p18 rootfs。\n\n完成后自动切回槽 A 并重启；p27 过渡固件保留。刷写期间请勿断电。';
 				} else if (sys.indexOf('fnos') === 0) {
 					title = '刷入 ' + name + '？';
-					msg = '版本：最新 Release（半成品实验性移植，仅用于测试）\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 fnOS 内核与 rootfs 并写入 p16 内核与 p29 系统（p30 作为 fnOS 存储 /vol1）。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）；异常请回退槽 B。刷写期间请勿断电。';
+					msg = '版本：最新 Release（实验性移植，仅用于测试）\n\n将先格式化 p28 并挂载，再尝试备份旧 /etc 到 p28/fwinstaller-backup，然后格式化 p29 与 p30；下载 fnOS 内核与 rootfs 并写入 p16 内核与 p29 系统（p29 固定 10 GiB 系统 rootfs，p30 作为 fnOS 存储 /vol1）。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）；异常请回退槽 B。刷写期间请勿断电。';
 				} else {
 					title = '刷入 ' + name + '？';
-					msg = '版本：最新 Release\n\n将先尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p28 与 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
+					msg = '版本：最新 Release\n\n将先格式化 p28 并挂载，再尝试备份旧 /etc 到 p28/fwinstaller-backup，然后格式化 p29；下载 Release 并写入 p16 内核与 p29 系统。\n\n不会修改 p18 与 p27 过渡固件，也不会自动重启；完成后请手动重启。刷写期间请勿断电。';
 				}
 				runCmd([ 'start', sys, '' ], { title: title, message: msg, confirmLabel: '开始刷写', danger: true });
 			}).catch(function(e) {
@@ -1105,7 +1112,7 @@ return view.extend({
 					nodeText('h4', '', 'IMWrt WiFi-NO'),
 					nodeText('span', 'rcf-badge purple', 'WiFi-NO')
 				]),
-				nodeText('p', '', 'ImmortalWrt master 无 NSS 无无线精简版；保留有线、USB、存储与代理栈，固件与同批 kmod 离线包一起发布。'),
+				nodeText('p', '', 'ImmortalWrt master 无 NSS 无无线精简版；保留有线、USB、存储与基础网络栈，固件与同批 kmod 离线包一起发布。'),
 				E('div', { 'class': 'rcf-stack' }, versionControls({
 					sys: 'imwrt-no',
 					title: 'IMWrt WiFi-NO',
@@ -1123,7 +1130,7 @@ return view.extend({
 				])
 			]);
 			var rows = [
-				nodeText('p', 'rcf-card-desc', '共用兼容 GPT：每次安装先尝试备份旧 /etc/config 到 p28/fwinstaller-backup，再格式化 p28/p29；下载 sysupgrade 与同批 kmod，把 kmod 解压到 /mnt/mmcblk0p28/packages/，再将 kernel/root 直接写入 p16 内核与 p18 rootfs，完成后切回槽 A 并自动重启。p27 过渡固件保留，p29 保留为数据盘（目标系统首次启动后自动挂载）。'),
+				nodeText('p', 'rcf-card-desc', '共用兼容 GPT：每次安装先格式化 p28 并挂载，尝试备份旧 /etc/config 到 p28/fwinstaller-backup，再格式化 p29；下载 sysupgrade 与同批 kmod，把 kmod 解压到 /mnt/mmcblk0p28/packages/，再将 kernel/root 直接写入 p16 内核与 p18 rootfs，完成后切回槽 A 并自动重启。p27 过渡固件保留，p29 保留为数据盘（目标系统首次启动后自动挂载）。'),
 				E('div', { 'class': 'rcf-variant-grid' }, [ yes, no ])
 			];
 			return E('section', { 'class': 'rcf-card' }, [ head ].concat(rows));
@@ -1222,14 +1229,14 @@ return view.extend({
 				badge: '主线测试',
 				badgeClass: 'purple',
 				subtitle: 'Linux 6.18 · Debian 13 rootfs · p16 + p29',
-				desc: '基于 kernel.org 主线 Linux 6.18 与 iNextOS Debian 13 rootfs，独立于 OpenWrt 内核构建；板级补丁、ath11k 2.5 固件、L2TP 与 rootfs 修复已固化。每次刷写先格式化 p28/p29 并尝试备份旧 /etc 到 p28/fwinstaller-backup；只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件。属于实验性测试版，遇到驱动/网络/WiFi 异常请保留日志继续迭代。',
+				desc: '基于 kernel.org 主线 Linux 6.18 与 iNextOS Debian 13 rootfs，独立于 OpenWrt 内核构建；板级补丁、ath11k 2.5 固件、L2TP 与 rootfs 修复已固化。每次刷写先格式化 p28 并挂载，尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p29；只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件。属于实验性测试版，遇到驱动/网络/WiFi 异常请保留日志继续迭代。',
 				controls: inxControls,
 				extra: [ inxPartial ]
 			});
 
 			var fnosControls = versionControls({
 				sys: 'fnos-mainline',
-				title: 'fnOS 主线测试版（半成品）',
+				title: 'fnOS 主线测试版（实验性）',
 				infoSetter: function(el) { tagInfoFnos = el; },
 				btnSetter: function(el) { btnFnosMainlineFw = el; }
 			});
@@ -1237,10 +1244,10 @@ return view.extend({
 				accent: 'blue',
 				mark: 'fn',
 				title: 'fnOS 主线测试版',
-				badge: '半成品',
+				badge: '实验性',
 				badgeClass: 'amber',
 				subtitle: 'Linux 6.18 · fnOS 1.2.1011 Debian 12 rootfs · p16 + p29',
-				desc: '半成品 / 实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；需要先在上方卡片写入 fnOS 专用 GPT（p29 固定 10 GiB 系统 rootfs + p30 剩余空间 /vol1 存储）并重启回过渡固件，才能刷入。安装先格式化 p28/p29/p30 并尝试备份旧 /etc 到 p28/fwinstaller-backup，只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。首次启动自动扩容 p29，默认 SSH root/root；默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）。异常请保留日志并回退槽 B。',
+				desc: '实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；需要先在上方卡片写入 fnOS 专用 GPT（p29 固定 10 GiB 系统 rootfs + p30 剩余空间 /vol1 存储）并重启回过渡固件，才能刷入。安装先格式化 p28 并挂载，尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p29 与 p30；只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。首次启动自动扩容 p29，默认 SSH root/root；默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）；WiFi 默认密码与当前连接参数请以管理页/最新 Release 为准。异常请保留日志并回退槽 B。',
 				controls: fnosControls
 			});
 
@@ -1271,7 +1278,7 @@ return view.extend({
 				badge: '写入槽 A',
 				badgeClass: 'amber',
 				subtitle: 'p16 内核 + p18 rootfs · 支持 factory.bin',
-				desc: '支持标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY / ImmortalWrt 构建）。可以浏览器直接上传，也可以填写 http/https 网址让路由器拉取下载；固件会先存到 p28/upload/，再直接拆分/解包写入 p16 内核与 p18 rootfs，不依赖 sysupgrade 分区选择；保留 p17/p27 过渡固件与 p28 数据。p29 若尚无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），目标系统首次启动后自动挂载到 /mnt/mmcblk0p29。完成后自动切槽 A 并重启。',
+				desc: '支持标准 sysupgrade tar（含 kernel/root）或 QCA factory.bin（FIT 内核 + squashfs rootfs，例如 VIKINGYFY / ImmortalWrt 构建）。可以浏览器直接上传，也可以填写 http/https 网址让路由器拉取下载；固件会先存到 p28/upload/，再直接拆分/解包写入 p16 内核与 p18 rootfs，不依赖 sysupgrade 分区选择；保留 p17/p27 过渡固件与 p28 数据。p29 若尚无文件系统会先格式化为 ext4 数据盘（已有文件系统保留），过渡固件会自动挂载到 /mnt/mmcblk0p29，目标系统需手动挂载。完成后自动切槽 A 并重启。',
 				controls: [
 					E('div', { 'class': 'rcf-actions-row' }, [
 						nodeText('span', 'rcf-chip plain', 'sysupgrade tar'),
@@ -1292,7 +1299,7 @@ return view.extend({
 			var notice = E('div', { 'class': 'rcf-notice info' }, [
 				E('div', { 'class': 'rcf-notice-body' }, [
 					E('strong', {}, [ '刷写前请确认网络与供电。' ]),
-					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS（半成品）与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
+					nodeText('span', '', '固件较大，请确保路由器能访问 GitHub；iNextOS、fnOS（实验性）与 IMWrt 均通过 GitHub 直连从最新 Release 拉取安装，下载支持重试、断点续传与进度/ETA；普通 OpenWrt / ImmortalWrt 可上传本地固件或填写网址由路由器下载。刷写期间不要断电或关闭页面。')
 				])
 			]);
 
@@ -1315,18 +1322,25 @@ return view.extend({
 			var bootBtn = E('button', { 'type': 'button', 'class': 'rcf-btn primary', 'click': function() { bootSlot(isA ? 0 : 1); } }, [ '切到 ' + letter + ' 并重启' ]);
 			var pinBtn = E('button', { 'type': 'button', 'class': 'rcf-btn ghost', 'click': function() { pinSlot(isA ? 0 : 1); } }, [ '设为默认启动槽' ]);
 			if (isA) { btnBootA = bootBtn; btnPinA = pinBtn; } else { btnBootB = bootBtn; btnPinB = pinBtn; }
+			var layoutIsFnos = lastStatus.layout === 'fnos';
 			var facts = isA ? [
 				[ '引导内核', 'p16 · 64 MiB 槽' ],
 				[ '根文件系统', 'p18（普通固件 / IMWrt）或 p29（iNextOS / fnOS）' ],
-				[ '数据盘', 'p29 由目标系统首次启动后挂载' ]
+				[ '分区用途', 'IMWrt 数据盘 p29；fnOS 存储 p30（/vol1）；iNextOS 下载分区 p28' ]
 			] : [
 				[ '引导内核', 'p17 · 64 MiB 槽' ],
 				[ '根文件系统', 'p27 rootfs_1 · 1 GiB' ],
-				[ '下载 / 数据', 'p28 3 GiB · p29 ' + (lastStatus.p29_gib || '—') + ' GiB' ]
+				layoutIsFnos
+					? [ '下载 / 数据', 'p28 3 GiB · p29 10 GiB 系统 · p30 ' + (lastStatus.p30_gib || '—') + ' GiB 存储' ]
+					: [ '下载 / 数据', 'p28 3 GiB · p29 ' + (lastStatus.p29_gib || '—') + ' GiB' ]
 			];
+			var factEls = {};
 			var factNodes = facts.map(function(f) {
-				return E('div', { 'class': 'rcf-slot-fact' }, [ nodeText('span', '', f[0]), nodeText('b', '', f[1]) ]);
+				var valEl = nodeText('b', '', f[1]);
+				factEls[f[0]] = valEl;
+				return E('div', { 'class': 'rcf-slot-fact' }, [ nodeText('span', '', f[0]), valEl ]);
 			});
+			slotFactEls[letter] = factEls;
 			return E('article', { 'class': 'rcf-slot', 'data-slot': letter }, [
 				E('div', { 'class': 'rcf-slot-head' }, [
 					nodeText('div', 'rcf-slot-letter', letter),

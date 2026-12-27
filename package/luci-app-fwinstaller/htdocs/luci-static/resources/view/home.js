@@ -16,7 +16,7 @@ var LIFE_LABELS = {
 var EOL_LABELS = { '0x01': '正常', '0x02': '接近寿命终点', '0x03': '寿命告急' };
 var STATE_LABELS = { current: '当前运行', installed: '已安装', empty: '空 / 未安装', missing: '校验失败', incomplete: '缺少引导内核', workspace: '工作区', data: '数据盘' };
 var SLOT_NAMES = { A: '槽 A', B: '槽 B', unknown: '未知' };
-var ROLE_KEYS = { 16: true, 17: true, 18: true, 27: true, 28: true, 29: true };
+var ROLE_KEYS = { 16: true, 17: true, 18: true, 27: true, 28: true, 29: true, 30: true };
 
 function nodeText(tag, cls, text) {
 	return E(tag, cls ? { 'class': cls } : {}, [ text == null ? '' : String(text) ]);
@@ -309,7 +309,7 @@ function buildSystemsCard(d) {
 			pill('只读探测', 'plain')
 		]),
 		E('div', { 'class': 'bdh-sys-list' }, list),
-		nodeText('p', 'bdh-hint', '槽 A 是可变启动槽：普通固件 = p16 + p18（p18 为数据盘）；iNextOS = p16 + p29（p29 为数据盘）。槽 B = p17 内核 + p27 过渡固件；p28 为下载与安装工作区（UserData，不参与启动）。探测只读挂载，不修改分区。')
+		nodeText('p', 'bdh-hint', '槽 A 是可变启动槽：普通固件 / IMWrt = p16 + p18（p18 rootfs，p29 为 IMWrt 数据盘）；iNextOS = p16 + p29（p29 系统 rootfs，p28 下载分区）；fnOS = p16 + p29（p29 系统 rootfs，p30 为 /vol1 存储）。槽 B = p17 内核 + p27 过渡固件；p28 为下载与安装工作区（UserData，不参与启动）。探测只读挂载，不修改分区。')
 	]);
 }
 
@@ -354,7 +354,7 @@ function buildPartsCard(d) {
 				E('tbody', {}, rows)
 			])
 		]),
-		nodeText('p', 'bdh-hint', '高亮行：p16/p17 内核槽 · p18 普通固件 rootfs · p27 过渡固件 rootfs · p28 下载/记录区 · p29 数据盘/iNextOS。容量来自当前 GPT；挂载占用来自 df。')
+		nodeText('p', 'bdh-hint', '高亮行：p16/p17 内核槽 · p18 普通固件/IMWrt rootfs · p27 过渡固件 rootfs · p28 下载/记录区 · p29 iNextOS/fnOS rootfs 或 IMWrt 数据盘 · p30 fnOS 存储（/vol1）。容量来自当前 GPT；挂载占用来自 df。')
 	]);
 }
 

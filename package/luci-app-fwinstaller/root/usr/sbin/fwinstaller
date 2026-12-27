@@ -3,7 +3,7 @@
 # 两阶段流程：
 #   1) gpt inextos/fnos 按实际 eMMC 容量生成并写入对应 GPT，并把主/备 BOOTCONFIG 强制设为槽 B（1），重启后仍从 p17+p27 过渡固件启动
 #   2) start <inextos-mainline|fnos-mainline|imwrt-yes|imwrt-no> [tag]
-#      校验 GPT 布局后先格式化 p28/p29，再下载并安装目标系统
+#      校验 GPT 布局后先格式化 p28 并挂载、备份旧配置，再格式化 p29（fnOS 另含 p30），然后下载并安装目标系统
 # iNextOS：p28=3GiB 下载区，p29=剩余空间 rootfs，写入 p16 内核和 p29 rootfs（保留 p17、p18、p27，不自动重启）
 # IMWrt：p28=3GiB kmod 源，p29=剩余空间数据盘，kmod 解压到 p28 根目录后直接写 p16 内核 + p18(rootfs) 并自动重启；p27 过渡固件保留
 PATH=/usr/sbin:/usr/bin:/sbin:/bin
@@ -254,7 +254,7 @@ resolve_target() {
 		fnos|fnos-mainline|fnos-ax1800pro)
 			MODE=fnos
 			REPO=leileia-bot/ax1800pro-fnos
-			SYSNAME="fnOS 主线测试版（半成品）"
+			SYSNAME="fnOS 主线测试版（实验性）"
 			KERNEL="fnos-kernel.itb"
 			ROOTFS="fnos-rootfs-ax1800pro.ext4.xz"
 			rtag_clean="$rtag"
@@ -927,8 +927,9 @@ dashboard_cmd() {
 	fi
 
 	slot=$(slot_current)
+	dash_layout=$(detect_layout)
 	n=1
-	while [ "$n" -le 29 ]; do
+	while [ "$n" -le 30 ]; do
 		szsys="/sys/class/block/mmcblk0p$n/size"
 		if [ -r "$szsys" ]; then
 			sec=$(cat "$szsys" 2>/dev/null)
@@ -970,7 +971,14 @@ dashboard_cmd() {
 				26) role="旧交换分区（swap，保留）" ;;
 				27) role="槽 B 过渡固件 rootfs（rootfs_1）" ;;
 				28) role="下载与安装工作区（UserData）" ;;
-				29) role="数据盘 / iNextOS rootfs（rootfs_large）" ;;
+				29)
+					if [ "$dash_layout" = fnos ]; then
+						role="fnOS 系统 rootfs（rootfs_large）"
+					else
+						role="数据盘 / iNextOS rootfs（rootfs_large）"
+					fi
+					;;
+				30) role="fnOS 存储（fnos_data /vol1）" ;;
 			esac
 			mnt=$(awk -v d="$dev" '$1 == d { print $2; exit }' /proc/mounts 2>/dev/null)
 			used=""; total=""
@@ -998,7 +1006,7 @@ dashboard_cmd() {
 		b_line="system|B|过渡固件 · Bootdeck|missing|$(d_safe "p17 内核或 p27 rootfs 校验失败")|p17 + p27"
 	fi
 
-	# 槽 A 是可变启动槽：普通固件 = p16 + p18（p18 为数据盘）；iNextOS = p16 + p29（p29 为数据盘）
+	# 槽 A 是可变启动槽：普通固件/IMWrt = p16 + p18；iNextOS = p16 + p29（p29 rootfs，p28 下载）；fnOS = p16 + p29（p29 rootfs，p30 为 /vol1 存储）
 	p29_os=""; p18_os=""
 	[ -b /dev/mmcblk0p29 ] && p29_os=$(probe_rootfs_os mmcblk0p29)
 	[ -b /dev/mmcblk0p18 ] && p18_os=$(probe_rootfs_os mmcblk0p18)
@@ -1016,7 +1024,10 @@ dashboard_cmd() {
 	fi
 
 	a_mode=""
-	case "$p29_kind" in iNextOS|*OpenWrt*|*ImmortalWrt*) a_mode="p29" ;; esac
+	case "$p29_kind" in
+		fnOS) a_mode="fnos" ;;
+		iNextOS|*OpenWrt*|*ImmortalWrt*) a_mode="p29" ;;
+	esac
 	if [ -z "$a_mode" ]; then
 		case "$p18_kind" in iNextOS|*OpenWrt*|*ImmortalWrt*|"未知系统") a_mode="p18" ;; esac
 	fi
@@ -1025,11 +1036,23 @@ dashboard_cmd() {
 	p16ok=0; kernel_valid mmcblk0p16 && p16ok=1
 	if [ -n "$a_mode" ]; then
 		if [ "$p16ok" = 1 ]; then a_state="installed"; [ "$slot" = "A" ] && a_state="current"; else a_state="incomplete"; fi
-		if [ "$a_mode" = "p29" ]; then
-			if [ "$p29_kind" = "未知系统" ]; then a_name="p29 rootfs（未识别）"; else a_name="$p29_kind（p29）"; fi
-			a_desc="槽 A iNextOS 模式 · p29 为数据盘 · ${p29_desc:-未知系统}"
+		if [ "$a_mode" = "fnos" ]; then
+			a_name="fnOS（p29）"
+			a_desc="槽 A fnOS 模式 · p29 为系统 rootfs · p30 为 /vol1 存储 · ${p29_desc:-未知系统}"
 			echo "system|A|$(d_safe "$a_name")|$a_state|$(d_safe "$a_desc")|p16 + p29"
-			echo "system|D|p29 数据盘|data|$(d_safe "槽 A iNextOS 数据盘 · ${p29_fs:-未知文件系统}")|p29"
+			if [ -b /dev/mmcblk0p30 ]; then
+				p30_fs=$(blkid -o value -s TYPE /dev/mmcblk0p30 2>/dev/null | head -n 1)
+				p30_label=$(blkid -o value -s LABEL /dev/mmcblk0p30 2>/dev/null | head -n 1)
+				p30_mnt=$(awk '$1 == "/dev/mmcblk0p30" { print $2; exit }' /proc/mounts 2>/dev/null)
+				p30_desc="fnOS 存储 /vol1 · ${p30_fs:-raw}"
+				[ -n "$p30_label" ] && p30_desc="$p30_desc · 卷标 $p30_label"
+				[ -n "$p30_mnt" ] && p30_desc="$p30_desc · 挂载于 $p30_mnt"
+				echo "system|D|p30 fnOS 存储|data|$(d_safe "$p30_desc")|p30"
+			fi
+		elif [ "$a_mode" = "p29" ]; then
+			if [ "$p29_kind" = "未知系统" ]; then a_name="p29 rootfs（未识别）"; else a_name="$p29_kind（p29）"; fi
+			a_desc="槽 A p29 模式 · p29 为系统 rootfs · p28 为下载分区 · ${p29_desc:-未知系统}"
+			echo "system|A|$(d_safe "$a_name")|$a_state|$(d_safe "$a_desc")|p16 + p29"
 		else
 			a_name="普通固件 · ${p18_kind}（p18）"
 			a_desc="槽 A 普通固件模式 · p18 为数据盘 · ${p18_desc:-未知系统}"
@@ -1037,7 +1060,7 @@ dashboard_cmd() {
 			echo "system|D|p18 数据盘|data|$(d_safe "槽 A 普通固件数据盘 · ${p18_fs:-未知文件系统}")|p18"
 		fi
 	else
-		echo "system|A|槽 A 尚未安装系统|empty|$(d_safe "可选普通固件 p16 + p18（p18 为数据盘）或 iNextOS p16 + p29（p29 为数据盘）")|p16 + p18 / p29"
+		echo "system|A|槽 A 尚未安装系统|empty|$(d_safe "可选普通固件 p16 + p18（p18 为数据盘）、iNextOS p16 + p29（p29 系统 rootfs + p28 下载分区）或 fnOS p16 + p29（p29 rootfs + p30 /vol1 存储）")|p16 + p18 / p29"
 	fi
 
 	echo "$b_line"
@@ -1119,6 +1142,9 @@ write_gpt() {
 	# p29 可能在开机时被 p29-automount 自动挂载，GPT 写入前先卸载工作分区
 	unmount_partition mmcblk0p28 || fail "p28 已挂载且无法卸载，请先手动卸载再写 GPT"
 	unmount_partition mmcblk0p29 || fail "p29 已挂载且无法卸载，请先手动卸载再写 GPT"
+	if [ -b /dev/mmcblk0p30 ]; then
+		unmount_partition mmcblk0p30 || fail "p30 已挂载且无法卸载，请先手动卸载再写 GPT"
+	fi
 	FWGPT=/usr/sbin/fwgpt
 	SHA_TEMPLATE=""
 	case "$target" in
@@ -1353,7 +1379,7 @@ preflight_cmd() {
 		if [ "$pf_layout" = legacy ]; then
 			echo "[OK] GPT 布局：p27=1.00GiB / p28=3.00GiB / p29=$(gib_from_sectors "$(p29_size)")GiB"
 		else
-			echo "[FAIL] GPT 不是当前兼容布局（请先写入旧兼容 GPT 并重启）"
+			echo "[FAIL] GPT 不是当前兼容布局（请先写入兼容 GPT 并重启）"
 			PF_OK=0
 		fi
 	fi
@@ -1423,7 +1449,7 @@ run_install() {
 		[ "$layout" = fnos ] || fail "安装 fnOS 需要 fnOS 专用 GPT（p29=10GiB 系统 + p30=剩余存储）；请先写入 fnOS GPT 并重启回过渡固件"
 		[ -b /dev/mmcblk0p30 ] || fail "找不到 p30 存储分区；请先写入 fnOS GPT 并重启"
 	else
-		[ "$layout" = legacy ] || fail "当前 GPT 不是旧兼容布局（p27=1GiB 过渡，p28=3GiB，p29=实际剩余空间）；请先写入旧 GPT 并重启"
+		[ "$layout" = legacy ] || fail "当前 GPT 不是兼容布局（p27=1GiB 过渡，p28=3GiB，p29=实际剩余空间）；请先写入兼容 GPT 并重启"
 	fi
 	HIST_TAG="${TAG:-latest}"; HIST_TARGET="$SYSNAME"; HIST_MODE="$MODE"
 	task_finish env_check 0 0 "布局 $layout 校验通过（eMMC $(gib_from_sectors "$N") GiB），目标 ${TAG:-latest}"
@@ -1995,10 +2021,10 @@ openwrt_install() {
 	P29_GIB=$(gib_from_sectors "$(p29_size)")
 	P29_FS=$(blkid -o value -s TYPE /dev/mmcblk0p29 2>/dev/null | head -n 1)
 	if [ -n "$P29_FS" ]; then
-		task_finish prep_p29 0 0 "保留 p29 现有 ${P29_FS} 文件系统（${P29_GIB} GiB），目标系统启动后自动挂载"
+		task_finish prep_p29 0 0 "保留 p29 现有 ${P29_FS} 文件系统（${P29_GIB} GiB）"
 	else
 		format_ext4_part mmcblk0p29 p29-data prep_p29 || fail "格式化 p29 数据盘失败"
-		task_finish prep_p29 0 0 "p29 已格式化为 ext4 数据盘（${P29_GIB} GiB），目标系统首次启动自动挂载"
+		task_finish prep_p29 0 0 "p29 已格式化为 ext4 数据盘（${P29_GIB} GiB）"
 	fi
 
 	task_add flash "写入 p16+p18" "仅更新槽 A 内核与 rootfs（p17/p27 过渡固件与 p28 保留）"
@@ -2048,7 +2074,7 @@ openwrt_install() {
 	task_finish slot 0 0 "bootconfig 已切回槽 A"
 	record_history_ok "写入普通 OpenWrt/ImmortalWrt 到 p16+p18（${IMG_TYPE}），p29 已准备自动挂载，已切回槽 A"
 	[ -n "$WORK" ] && rm -rf "$WORK" 2>/dev/null || true
-	set_state done "普通 OpenWrt/ImmortalWrt 已写入槽 A（p16+p18），p29 已准备自动挂载，即将自动重启"
+	set_state done "普通 OpenWrt/ImmortalWrt 已写入槽 A（p16+p18），p29 数据盘已准备，即将自动重启"
 	say "===== OpenWrt/ImmortalWrt 安装完成，即将自动重启进入槽 A ====="
 	schedule_reboot
 }
@@ -2061,7 +2087,7 @@ set_slot() {
 	[ -x /usr/sbin/fwgpt ] || { echo "错误: 缺少 /usr/sbin/fwgpt"; return 1; }
 	out=$(/usr/sbin/fwgpt bootslot "$slot" 2>&1) || { echo "错误: 写入 bootconfig 失败: $out"; return 1; }
 	sync
-	label="A（p16 内核 + p18 rootfs；iNextOS 使用 p29）"
+	label="A（p16 内核 + p18 rootfs；iNextOS / fnOS 使用 p29）"
 	[ "$slot" = 0 ] || label="B（p17 内核 + p27 rootfs_1 过渡固件）"
 	echo "$out"
 	echo "已将默认启动槽固定为槽 $label"
