@@ -2087,6 +2087,27 @@ start_job() {
 	echo "started"
 }
 
+layout_required_for() {
+	case "$1" in
+		fnos|fnos-mainline|fnos-ax1800pro) echo fnos ;;
+		*) echo legacy ;;
+	esac
+}
+
+# 启动安装前的快速 GPT 布局门禁：fnOS 目标要求 fnOS 专用布局，其余目标要求兼容布局。
+# 真正安装时 run_install 还会再次校验。
+check_install_layout() {
+	req_layout=$(layout_required_for "$1")
+	cur_layout=$(detect_layout)
+	[ "$cur_layout" = "$req_layout" ] && return 0
+	if [ "$req_layout" = fnos ]; then
+		echo "错误: 当前 GPT 不是 fnOS 专用布局，请先写入 fnOS 专用 GPT 并重启回过渡固件"
+	else
+		echo "错误: 当前 GPT 不是兼容布局，请先写入兼容 GPT 并重启回过渡固件"
+	fi
+	return 1
+}
+
 validate_sys_arg() {
 	case "$1" in
 		inextos|inextos-612|inextos-618|inextos-mainline) echo "inextos-mainline" ;;
@@ -2111,13 +2132,13 @@ case "$1" in
 	gpt)
 		case "$2" in inextos|fnos) start_job _gpt "$2" "" "" ;; *) echo "用法: fwinstaller gpt inextos|fnos"; exit 2 ;; esac ;;
 	start)
-		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
 		sys=$(validate_sys_arg "$2") || { echo "错误: 只支持 inextos-mainline、fnos-mainline、imwrt-yes、imwrt-no"; exit 2; }
+		check_install_layout "$sys" || exit 2
 		if [ -n "$3" ] && [ "$3" != "latest" ]; then echo "$3" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$3" "" ;;
 	start-local)
-		[ "$(detect_layout)" = legacy ] || { echo "错误: 当前 GPT 不是兼容布局，请先刷入 GPT 并重启"; exit 2; }
 		sys=$(validate_sys_arg "$2") || { echo "错误: start-local 只支持 inextos-mainline、fnos-mainline、imwrt-yes、imwrt-no"; exit 2; }
+		check_install_layout "$sys" || exit 2
 		[ -n "$3" ] || { echo "错误: 缺少本地固件目录"; exit 2; }
 		if [ -n "$4" ] && [ "$4" != "latest" ]; then echo "$4" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "错误: 无效的 Release tag"; exit 2; }; fi
 		start_job _run "$sys" "$4" "$3" ;;
