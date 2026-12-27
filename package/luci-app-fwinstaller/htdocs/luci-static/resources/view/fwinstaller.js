@@ -1244,8 +1244,8 @@ return view.extend({
 				accent: 'blue',
 				mark: 'fn',
 				title: 'fnOS 主线测试版',
-				badge: '实验性',
-				badgeClass: 'amber',
+				badge: '主线测试',
+				badgeClass: 'purple',
 				subtitle: 'Linux 6.18 · fnOS 1.2.1011 Debian 12 rootfs · p16 + p29',
 				desc: '实验性移植：基于官方 fnOS ARM64 1.2.1011 rootfs 适配亚瑟板级网络与主线内核；需要先在上方卡片写入 fnOS 专用 GPT（p29 固定 10 GiB 系统 rootfs + p30 剩余空间 /vol1 存储）并重启回过渡固件，才能刷入。安装先格式化 p28 并挂载，尝试备份旧 /etc 到 p28/fwinstaller-backup，再格式化 p29 与 p30；只写入 p16 内核与 p29 系统，保留 p18 与 p27 过渡固件，完成后切回槽 A，需手动重启。首次启动自动扩容 p29，默认 SSH root/root；默认启用 5G/2.4G WiFi AP（SSID AX1800Pro-fnOS，管理页 http://192.168.1.1:8099，默认登录 admin / fnoswifi）；WiFi 默认密码与当前连接参数请以管理页/最新 Release 为准。异常请保留日志并回退槽 B。',
 				controls: fnosControls

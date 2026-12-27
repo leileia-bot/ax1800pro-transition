@@ -96,7 +96,7 @@
 过渡固件启动并联网后，进入 **服务 → 固件安装器**：
 
 1. 若尚未写入/确认 GPT，在安装器 GPT 卡片选择对应布局（兼容 GPT 或 fnOS 专用 GPT）：兼容布局供 iNextOS/IMWrt 使用，fnOS 布局供 fnOS 使用。模板与统一 `fwgpt` 均已内置在过渡固件中（不再从 fnOS Release 下载），按实际 eMMC 容量生成并写入主/备 GPT，同时把主/备 BOOTCONFIG 强制设为槽 B，完成后重启固定回到过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
-2. iNextOS / fnOS：选择对应卡片（卡片会显示 Git 当前固件名称与构建时间；fnOS 标注「实验性」，仅建议测试），可先点 **「预检」**，再点击 **「刷入此版本」**。正式刷入前会自动预检，并按目标校验 GPT 布局（iNextOS 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT；布局不符会直接拒绝并提示先切换 GPT）：
+2. iNextOS / fnOS：选择对应卡片（卡片会显示 Git 当前固件名称与构建时间；fnOS 标注「主线测试」，仅建议测试），可先点 **「预检」**，再点击 **「刷入此版本」**。正式刷入前会自动预检，并按目标校验 GPT 布局（iNextOS 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT；布局不符会直接拒绝并提示先切换 GPT）：
    - **iNextOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29；下载并校验 `leileia-bot/ax1800pro-iNextOS` 最新 Release（含 `install-to-emmc.sh` 必须为 p29 自适应布局），写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS。
    - **fnOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29 与 p30；下载并校验 `leileia-bot/ax1800pro-fnos` 最新 Release（要求 `install-to-emmc.sh` 为 p29 固定 10GiB + p30 布局，旧 p28 布局或布局不匹配的 Release 会被拒绝），写入 p16 内核和 p29 rootfs，保留 p17+p27 过渡固件和 p18，切回槽 A；完成后手动重启即可，默认 SSH `root/root`，默认 WiFi AP 与管理页见下文默认值说明。
 3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「刷入此版本」**；见下一节「IMWrt 单独说明」。
