@@ -44,3 +44,5 @@
 - 不提供“一键连续 GPT→重启→目标固件”自动链；每步仍由用户确认并手动重启。
 
 - **Bootdeck 外观/状态页修复**：状态页内存/存储进度条补回可见数值（读取 `title` 显示在条下方）；浅色模式下侧边栏、导航卡片与底部操作跟随浅色主题，不再保留深色 rail。
+
+- **内核切换为 6.18.x 动态跟随**：过渡固件切到 OpenWrt `main` 快照 6.18 内核（上游已内置 `jdcloud_re-ss-01` DTS/网络/caldata），仅保留 p16 12MiB 内核槽 + p18 factory 布局补丁；每次构建用 `scripts/resolve-kernel-version.py` 从 kernel.org 解析最新 6.18.x longterm（当前 6.18.71）并校验 sha256，不再固定小版本。`apply-kernel-config.py` 改写入 `config-6.18`。

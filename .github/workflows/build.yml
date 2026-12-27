@@ -27,7 +27,8 @@ permissions:
   contents: write
 
 env:
-  OPENWRT_BRANCH: openwrt-25.12
+  OPENWRT_BRANCH: main
+  KERNEL_SERIES: '6.18'
   DEVICE: jdcloud_re-ss-01
   TARGET: qualcommax/ipq60xx
 
@@ -67,14 +68,14 @@ jobs:
         id: resolve
         run: |
           set -euo pipefail
-          # 每次构建都解析 OpenWrt 25.12 分支最新提交，跟随后续更新
+          # 每次构建都解析 OpenWrt main 快照最新提交，跟随后续更新
           OPENWRT_COMMIT=$(git ls-remote https://github.com/openwrt/openwrt.git "refs/heads/${OPENWRT_BRANCH}" | awk '{print $1}')
           [ -n "$OPENWRT_COMMIT" ] || { echo "ERROR: 无法解析 OpenWrt 分支 ${OPENWRT_BRANCH}"; exit 1; }
           echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_ENV"
           echo "OPENWRT_COMMIT=$OPENWRT_COMMIT" >> "$GITHUB_OUTPUT"
           echo "OpenWrt ${OPENWRT_BRANCH} latest: ${OPENWRT_COMMIT}"
 
-      - name: Clone latest OpenWrt 25.12
+      - name: Clone latest OpenWrt main snapshot
         run: |
           set -euo pipefail
           echo "OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}"
@@ -82,20 +83,28 @@ jobs:
           mkdir -p wrt
           tar -xzf /tmp/openwrt.tar.gz --strip-components=1 -C wrt
           cd wrt
-          test -f target/linux/generic/kernel-6.12
-          K=$(awk '$1 == "LINUX_VERSION-6.12" && $2 == "=" {print "6.12" $3}' target/linux/generic/kernel-6.12 | head -1)
-          case "$K" in
-            6.12.[0-9]*) ;;
-            *) echo "ERROR: 无法解析 6.12 内核版本: $K"; exit 1 ;;
-          esac
-          echo "KERNEL_VERSION=$K" >> "$GITHUB_ENV"
-          echo "KERNEL_VERSION=$K" >> "$GITHUB_OUTPUT"
-          echo "Resolved kernel: $K"
+          PATCHVER=$(awk -F':=' '/^KERNEL_PATCHVER[[:space:]]*:=/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' target/linux/qualcommax/Makefile)
+          [ "$PATCHVER" = "$KERNEL_SERIES" ] || { echo "ERROR: OpenWrt qualcommax 内核系列为 ${PATCHVER:-未知}，期望 ${KERNEL_SERIES}"; exit 1; }
+          test -f "target/linux/generic/kernel-${KERNEL_SERIES}"
+          # 小版本不跟随 OpenWrt 滞后值：每次从 kernel.org 解析最新 6.18.x longterm 并覆盖构建配置
+          KENV=$(python3 ../scripts/resolve-kernel-version.py)
+          echo "$KENV" >> "$GITHUB_ENV"
+          while IFS='=' read -r vk vv; do
+            [ -n "$vk" ] || continue
+            export "$vk=$vv"
+          done <<< "$KENV"
+          PATCH=$(echo "$KERNEL_VERSION" | sed "s/^${KERNEL_SERIES}//")
+          printf 'LINUX_VERSION-%s = %s\nLINUX_KERNEL_HASH-%s = %s\n' \
+            "$KERNEL_SERIES" "$PATCH" "$KERNEL_VERSION" "$KERNEL_SHA256" > "target/linux/generic/kernel-${KERNEL_SERIES}"
+          cat "target/linux/generic/kernel-${KERNEL_SERIES}"
+          echo "KERNEL_VERSION=$KERNEL_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Resolved kernel: $KERNEL_VERSION ($KERNEL_URL)"
           echo "$OPENWRT_COMMIT" > ../openwrt-commit.txt
           {
             echo "### 本次构建源"
             echo "- OpenWrt ${OPENWRT_BRANCH}: \`${OPENWRT_COMMIT}\`"
-            echo "- 内核: \`${K}\`"
+            echo "- 内核: \`${KERNEL_VERSION}\`（kernel.org 最新 ${KERNEL_SERIES}.x longterm，不固定小版本）"
+            echo "- 内核源码: ${KERNEL_URL}"
             echo "- DaeStudio: \`${PLUGIN_DAESTUDIO_VERSION}\` / dae: \`${PLUGIN_DAE_VERSION}\`"
             echo "- Theme: Bootdeck (local package luci-theme-bootdeck)"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -104,7 +113,7 @@ jobs:
         run: |
           set -euo pipefail
           cd wrt
-          for p in ../patches/25.12/*.patch; do
+          for p in ../patches/main/*.patch; do
             echo "== apply $p"
             if patch -p1 -R --dry-run --silent < "$p" >/dev/null 2>&1; then
               echo "   already applied, skip"
@@ -112,22 +121,24 @@ jobs:
             fi
             patch -p1 --forward --batch < "$p"
           done
-          test -f target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
+          DTS=target/linux/qualcommax/dts/ipq6000-re-ss-01.dts
+          test -f "$DTS"
           grep -q 'define Device/jdcloud_re-ss-01' target/linux/qualcommax/image/ipq60xx.mk
-          grep -q 'IMAGE/factory.bin := append-kernel' target/linux/qualcommax/image/ipq60xx.mk
-          DTS=target/linux/qualcommax/files/arch/arm64/boot/dts/qcom/ipq6000-re-ss-01.dts
-          grep -A4 '^&dp2 {' "$DTS" | grep -q 'label = "lan1";'
-          grep -A4 '^&dp3 {' "$DTS" | grep -q 'label = "lan2";'
-          grep -A4 '^&dp4 {' "$DTS" | grep -q 'label = "lan3";'
-          grep -A4 '^&dp5 {' "$DTS" | grep -q 'label = "wan";'
+          grep -q 'KERNEL_SIZE := 12288k' target/linux/qualcommax/image/ipq60xx.mk
+          grep -q 'IMAGE/factory.bin := append-kernel | pad-to' target/linux/qualcommax/image/ipq60xx.mk
+          grep -A5 'swport2: port@2' "$DTS" | grep -q 'label = "lan1";'
+          grep -A5 'swport3: port@3' "$DTS" | grep -q 'label = "lan2";'
+          grep -A5 'swport4: port@4' "$DTS" | grep -q 'label = "lan3";'
+          grep -A5 'swport5: port@5' "$DTS" | grep -q 'label = "wan";'
           grep -A4 '^&wifi {' "$DTS" | grep -q 'status = "okay";'
+          grep -q 'qcom,ath11k-fw-memory-mode = <1>;' "$DTS"
           echo "DTS port mapping and WiFi OK"
 
       - name: Feeds update and install
         run: |
           set -euo pipefail
           cd wrt
-          # 用 GitHub 镜像拉取 feeds，避免 git.openwrt.org 波动；分支仍为 openwrt-25.12
+          # 用 GitHub 镜像拉取 feeds，避免 git.openwrt.org 波动；分支为 main 快照
           sed -i -E 's#https://git\.openwrt\.org/(feed|project)/#https://github.com/openwrt/#' feeds.conf.default
           ./scripts/feeds update packages luci
           ./scripts/feeds install -a -p packages
@@ -186,18 +197,18 @@ jobs:
           grep -q 'of=/dev/mmcblk0p18' "$FW_BIN" && grep -q 'of=/dev/mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少 IMWrt p16+p18 或 iNextOS p16+p29 直接写入逻辑"; exit 1; }
           grep -q 'inextos-mainline' "$FW_JS" && grep -q 'imwrt-yes' "$FW_JS" && grep -q 'imwrt-no' "$FW_JS" && grep -q 'fwi-result' "$FW_JS" || { echo "ERROR: fwinstaller 前端缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS" || { echo "ERROR: fwinstaller 版本卡片未展开 rows，会渲染成 [object HTMLDivElement]"; exit 1; }
-          ! grep -qi 'fnos' "$FW_BIN" "$FW_JS" || { echo "ERROR: fwinstaller 仍包含已删除的 fnOS 支持"; exit 1; }
+          grep -q 'fnos-mainline' "$FW_BIN" && grep -q 'fnos_mainline_tag' "$FW_BIN" && grep -q 'fnos-mainline' "$FW_JS" || { echo "ERROR: fwinstaller 缺少 fnOS 安装/GPT 支持"; exit 1; }
 
       - name: Add BTF/eBPF kernel config
         run: |
           set -euo pipefail
           cd wrt
           python3 ../scripts/apply-kernel-config.py .
-          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/generic/config-6.12
-          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/qualcommax/config-6.12
-          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set' target/linux/generic/config-6.12
-          grep -q '^CONFIG_XDP_SOCKETS=y' target/linux/generic/config-6.12
-          grep -q '^CONFIG_BPF_SYSCALL=y' target/linux/generic/config-6.12
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/generic/config-6.18
+          grep -q '^CONFIG_DEBUG_INFO_BTF=y' target/linux/qualcommax/config-6.18
+          grep -q '^# CONFIG_DEBUG_INFO_REDUCED is not set' target/linux/generic/config-6.18
+          grep -q '^CONFIG_XDP_SOCKETS=y' target/linux/generic/config-6.18
+          grep -q '^CONFIG_BPF_SYSCALL=y' target/linux/generic/config-6.18
 
       - name: Configure transition firmware
         run: |
@@ -391,7 +402,7 @@ jobs:
           grep -q 'inextos-mainline' "$FW_BIN_R" && grep -q 'inextos_mainline_tag' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_BIN_R" && grep -q 'imwrt-yes' "$FW_JS_R" && grep -q 'fwi-result' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 iNextOS/IMWrt 版本或完成提示"; exit 1; }
           FWGPT_R=$(find build_dir -path '*/usr/sbin/fwgpt' | head -1)
           [ -n "$FWGPT_R" ] && [ -x "$FWGPT_R" ] || { echo "ERROR: rootfs 缺少 fwgpt 可执行文件"; exit 1; }
-          ! grep -qi 'fnos' "$FW_BIN_R" "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 仍包含已删除的 fnOS 支持"; exit 1; }
+          grep -q 'fnos-mainline' "$FW_BIN_R" && grep -q 'fnos_mainline_tag' "$FW_BIN_R" && grep -q 'fnos-mainline' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 缺少 fnOS 安装/GPT 支持"; exit 1; }
           grep -q 'concat(rows)' "$FW_JS_R" || { echo "ERROR: rootfs fwinstaller 版本卡片未展开 rows"; exit 1; }
           echo "OK: 固件安装器进度条文件已打包"
 
@@ -470,7 +481,7 @@ jobs:
           set -euo pipefail
           NOTES="AX1800 Pro（JDCloud RE-SS-01 / IPQ6000）通用过渡/维护固件
 
-          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT}），槽 B 过渡固件（p17 + p27），保留 p18/p28/p29 分区布局。
+          - 内核：Linux ${KERNEL_VERSION}（OpenWrt ${OPENWRT_BRANCH} @ ${OPENWRT_COMMIT} + kernel.org 最新 ${KERNEL_SERIES}.x longterm），槽 B 过渡固件（p17 + p27），保留 p18/p28/p29 分区布局。
           - 配套：必须与本仓库同批 GPT 模板、双启动 U-Boot 成对使用；刷写与回退步骤见 [README.md](https://github.com/leileia-bot/ax1800pro-transition/blob/main/README.md)。
           - 内置固件安装器：支持 iNextOS 主线测试版、IMWrt WiFi-YES/WiFi-NO、普通 OpenWrt/ImmortalWrt；提供安装前预检、切槽校验、配置备份恢复与安装历史。
           - 内置 Bootdeck 主题、p29 自动挂载；代理面板 DaeStudio（daed-next v${PLUGIN_DAESTUDIO_VERSION} + dae v${PLUGIN_DAE_VERSION}，端口 :2023）。
