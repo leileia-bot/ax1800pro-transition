@@ -160,6 +160,8 @@ jobs:
           chmod 755 package/luci-theme-bootdeck/root/etc/uci-defaults/30_luci-theme-bootdeck
           test -x files/etc/uci-defaults/99-enable-wifi
           test -x files/usr/sbin/ax1800-wifi-defaults
+          grep -q "key='12345678'" files/usr/sbin/ax1800-wifi-defaults || { echo "ERROR: 过渡 WiFi 默认密码未统一为 12345678"; exit 1; }
+          grep -q "htmode='HE80'" files/usr/sbin/ax1800-wifi-defaults && grep -q "htmode='HE20'" files/usr/sbin/ax1800-wifi-defaults || { echo "ERROR: 过渡 WiFi 5G/2.4G 频宽默认值缺失"; exit 1; }
           test -x files/etc/hotplug.d/ieee80211/99-ax1800-enable-wifi
           test -x files/etc/init.d/p29-automount
           test -L files/etc/rc.d/S99p29-automount

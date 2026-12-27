@@ -50,3 +50,4 @@
 - **固件安装器 fnOS GPT 卡片与完成后重启弹窗**：GPT 布局区拆为「兼容 GPT」与「fnOS 专用 GPT」两张卡片；有兼容布局时可一键写 fnOS GPT（p29 10 GiB 系统 + p30 剩余存储），切到 fnOS 布局后仅启用 fnOS 安装/配置恢复，兼容 GPT 卡片可切回。GPT 写入任务结束后弹窗提示重启并可直接点「立即重启」；状态读取补充 `p30_gib`。
 
 - **GPT 统一收口到过渡固件**：`repartition/gpt/fnos/gpt.bin` 与兼容模板一起由本仓库 `build-gpt` 发布（`gpt-fnos-template.bin` / `gpt-fnos-layout.txt`），并内置于过渡固件的 `luci-app-fwinstaller`；统一 `fwgpt` 自动识别兼容（p29 自适应）与 fnOS（p29 固定 10 GiB + p30 自适应）模板。`fwinstaller gpt fnos` 改用内置模板与 `/usr/sbin/fwgpt`，不再从 fnOS Release 下载模板/`fwgpt-fnos`；`verify-gpt.py` 同时校验两种布局。
+- **统一 WiFi 默认值**：过渡固件首次启动默认无线落参为 5G CN 信道 36 HE80、2.4G CN 信道 1 HE20，AP 接口统一 WPA2-PSK 密码 `12345678`。
