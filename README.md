@@ -98,7 +98,7 @@
 1. 若尚未写入/确认 GPT，在安装器 GPT 卡片选择对应布局（兼容 GPT 或 fnOS 专用 GPT）：兼容布局供 iNextOS/IMWrt 使用，fnOS 布局供 fnOS 使用。模板与统一 `fwgpt` 均已内置在过渡固件中（不再从 fnOS Release 下载），按实际 eMMC 容量生成并写入主/备 GPT，同时把主/备 BOOTCONFIG 强制设为槽 B，完成后重启固定回到过渡固件。新装环境已完成第一步 GPT 时不要重复清空数据。
 2. iNextOS / fnOS：选择对应卡片（卡片会显示 Git 当前固件名称与构建时间；fnOS 标注「主线测试」，仅建议测试），可先点 **「预检」**，再点击 **「刷入此版本」**。正式刷入前会自动预检，并按目标校验 GPT 布局（iNextOS 要求兼容 GPT，fnOS 要求 fnOS 专用 GPT；布局不符会直接拒绝并提示先切换 GPT）：
    - **iNextOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29；下载并校验 `leileia-bot/ax1800pro-iNextOS` 最新 Release（含 `install-to-emmc.sh` 必须为 p29 自适应布局），写入 p16 内核和 p29 rootfs，**保留 p17+p27 过渡固件和 p18**，最后自动执行 `fwgpt bootslot 0` 切回槽 A；完成后手动重启即进入 iNextOS。
-   - **fnOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29 与 p30；下载并校验 `leileia-bot/ax1800pro-fnos` 最新 Release（要求 `install-to-emmc.sh` 为 p29 固定 10GiB + p30 布局，旧 p28 布局或布局不匹配的 Release 会被拒绝），写入 p16 内核和 p29 rootfs，保留 p17+p27 过渡固件和 p18，切回槽 A；完成后手动重启即可，默认 SSH `root/root`；fnOS 为单 LAN 桥接 DHCP 客户端轻 NAS（`lan1/lan2/lan3/wan` 四口全部桥接到 `br-lan1`，无 WiFi AP、无 NAT、无 DHCP 服务），管理地址从主路由 DHCP 客户端列表获取。
+   - **fnOS**：先格式化 p28 并挂载，再尝试把旧 p29 的 `/etc` 备份到 `p28/fwinstaller-backup`，然后格式化 p29 与 p30；下载并校验 `leileia-bot/ax1800pro-fnos` 最新 Release（要求 `install-to-emmc.sh` 为 p29 固定 10GiB + p30 布局，旧 p28 布局或布局不匹配的 Release 会被拒绝），写入 p16 内核和 p29 rootfs，保留 p17+p27 过渡固件和 p18，切回槽 A；完成后手动重启即可，默认 SSH `root/root`；fnOS 只开放 `wan` 单网口用于网络配置，首次启动由上级路由器 DHCP 分配 IPv4/IPv6，`lan1/lan2/lan3` 与 `eth0` 仅在 fnOS 原生网络设置页展示状态、不参与网口设置；无 WiFi AP、无 NAT、无 DHCP 服务，不再固定 `192.168.1.1`；管理地址从主路由 DHCP 客户端列表获取。
 3. IMWrt：选择 **WiFi-YES** 或 **WiFi-NO**，点击 **「刷入此版本」**；见下一节「IMWrt 单独说明」。
 4. 安装期间不要断电；页面底部会显示分步进度和实时日志。iNextOS / fnOS 安装后手动重启；IMWrt 写入 p16+p18 后自动切换槽 A 并重启。
 
@@ -118,10 +118,10 @@ fnOS 当前未内置切槽脚本；需要返回过渡固件时，断电后按住
 ### 刷机后检查
 
 - 重启进入 iNextOS 后：确认 p29 根文件系统已自动扩容；p28 挂载到 `/downloads`；WiFi/网络接口正常。首次启动默认 WiFi（以最新构建为准）：SSID `iNextOS-WiFi`、密码 `12345678`、5GHz CN 信道 36 / 80MHz；Web 切到 2.4GHz 时固定 CN 信道 1 / 20MHz；同一时间仅启用一个 AP。
-- 重启进入 fnOS 后：确认 p29 自动扩容为 10GiB 系统 rootfs、p30 挂载为 `/vol1` 存储；默认 SSH `root/root`；`br-lan1` 为 DHCP 客户端，`lan1/lan2/lan3/wan` 四口全部桥接（任意口可上联），在主路由/光猫 DHCP 客户端列表查看 fnOS 分配的 IP；不再固定 `192.168.1.1`，无 WiFi AP、无 `8099` 管理页、无 NAT/DHCP 服务。
+- 重启进入 fnOS 后：确认 p29 自动扩容为 10GiB 系统 rootfs、p30 挂载为 `/vol1` 存储；默认 SSH `root/root`；只开放 `wan` 网口，首启由上级路由器通过 DHCP 分配 IPv4/IPv6，在主路由/光猫 DHCP 客户端列表查看 fnOS 分配的 IP；`lan1/lan2/lan3` 与 `eth0` 仅在 fnOS 原生网络设置页显示状态、不参与网口设置；不再固定 `192.168.1.1`，无 WiFi AP、无 `8099` 管理页、无 NAT/DHCP 服务。
 - 重启进入 IMWrt 后：确认 p28 挂载为离线 kmod 源、p29 挂载为数据盘；WiFi-YES 最新构建首启默认 5G CN 信道 36 HE80 / 2.4G CN 信道 1 HE20，双频同名 SSID `✈`，WPA2-PSK 密码 `12345678`。
 
-> **关于默认值版本差异**：以上 iNextOS / IMWrt 的 WiFi 默认值对应各固件仓库当前 `main` 代码；GitHub 上最新 Release 如果是在统一 WiFi 默认值之前构建的旧包，实际默认 SSID、信道或密码可能仍是旧值。首次连接请以目标系统的 WiFi 管理页或实际配置为准；重新触发构建并发布后才会应用新默认值。fnOS 已收敛为无 WiFi 的单 LAN 桥接轻 NAS，不再提供默认 WiFi 参数。
+> **关于默认值版本差异**：以上 iNextOS / IMWrt 的 WiFi 默认值对应各固件仓库当前 `main` 代码；GitHub 上最新 Release 如果是在统一 WiFi 默认值之前构建的旧包，实际默认 SSID、信道或密码可能仍是旧值。首次连接请以目标系统的 WiFi 管理页或实际配置为准；重新触发构建并发布后才会应用新默认值。fnOS 已收敛为只开放 `wan` 单网口的轻 NAS，不再提供默认 WiFi、桥接或 LAN 网口配置。
 - 若无法启动：断电后按住复位键上电，继续按住到红灯常亮，进入 U-Boot Web failsafe，查看当前启动槽并切回槽 B 进入过渡固件重新安装；不要反复插拔电源。若过渡固件能启动但卡死，同样按住复位到红灯常亮即可回到 U-Boot（不会再次被送进槽 B）。
 
 ## IMWrt 单独说明

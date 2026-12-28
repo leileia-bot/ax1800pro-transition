@@ -2,6 +2,12 @@
 
 本文件集中记录 `ax1800pro-transition` 的界面增强、固件安装器功能改动与维护记录；当前刷机流程与使用说明见 [README.md](README.md)。
 
+## 文案同步：fnOS 收敛为 wan 单网口轻 NAS
+
+- **同步 fnOS 实际网络口径**：fnOS 只开放 `wan` 单网口用于网络配置，首次启动由上级路由器 DHCP 分配 IPv4/IPv6；`lan1/lan2/lan3` 与 `eth0` 仅在 fnOS 原生网络设置页显示物理接口状态，不参与网口设置。
+- **更新卡片与确认弹窗**：移除“单 LAN 桥接 / br-lan1 / lan1-lan3+wan 四口桥接 / 任意口上联”等旧描述，保留无 WiFi AP、无 NAT、无 DHCP、不再固定 192.168.1.1 的说明。
+- **构建门禁**：禁止 old LAN bridge 文案回退，并要求卡片/弹窗包含“只开放 wan 单网口”和“主路由 DHCP 客户端列表”。
+
 ## 固件安装器文案更新：fnOS 收敛为单 LAN 桥接轻 NAS
 
 - **更新 fnOS 卡片与刷写确认弹窗**：去掉“默认启用 5G/2.4G WiFi AP / SSID AX1800Pro-fnOS / 管理页 192.168.1.1:8099 / admin·fnoswifi”旧说明，改为单 LAN 桥接 DHCP 客户端轻 NAS（`lan1/lan2/lan3/wan` 全部桥接 `br-lan1`，任意口上联，无 WiFi AP、无 NAT、无 DHCP 服务，不再固定 `192.168.1.1`，在主路由 DHCP 客户端列表查看 fnOS IP）。

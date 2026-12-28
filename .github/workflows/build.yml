@@ -206,8 +206,8 @@ jobs:
           grep -q 'check_install_layout' "$FW_BIN" || { echo "ERROR: fwinstaller start 缺少按目标校验 GPT 布局逻辑"; exit 1; }
           grep -q 'unmount_partition mmcblk0p30' "$FW_BIN" || { echo "ERROR: fwinstaller 写 GPT 前缺少 p30 卸载保护"; exit 1; }
           grep -q 'a_mode="fnos"' "$FW_BIN" && grep -q 'role="fnOS 存储' "$FW_BIN" || { echo "ERROR: fwinstaller 主页未识别 fnOS 系统或未展示 p30 存储"; exit 1; }
-          ! grep -qE 'AX1800Pro-fnOS|192\.168\.1\.1:8099|fnoswifi|默认启用 5G/2\.4G WiFi|未启用 fnOS WiFi AP' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 文案仍残留旧 WiFi AP/固定管理地址描述"; exit 1; }
-          grep -q '单 LAN 桥接 DHCP 客户端' "$FW_JS" && grep -q '主路由 DHCP 客户端列表' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 文案未更新为单 LAN 桥接轻 NAS"; exit 1; }
+          ! grep -qE 'AX1800Pro-fnOS|192\.168\.1\.1:8099|fnoswifi|默认启用 5G/2\.4G WiFi|未启用 fnOS WiFi AP|单 LAN 桥接|br-lan1|四口全部桥接' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 文案仍残留旧 WiFi AP/固定管理地址/桥接描述"; exit 1; }
+          grep -q '只开放 wan 单网口' "$FW_JS" && grep -q '主路由 DHCP 客户端列表' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 文案未更新为 wan 单网口轻 NAS"; exit 1; }
           ! grep -q '半成品' "$FW_JS" || { echo "ERROR: fwinstaller 页面仍残留半成品旧称谓"; exit 1; }
           grep -q '然后格式化 p29 与 p30' "$FW_JS" && grep -q 'fnOS 存储' "$FW_JS" || { echo "ERROR: fwinstaller fnOS 弹窗/槽位说明未写清 p30 存储"; exit 1; }
           grep -q 'of=/dev/mmcblk0p18' "$FW_BIN" && grep -q 'of=/dev/mmcblk0p29' "$FW_BIN" || { echo "ERROR: fwinstaller 缺少 IMWrt p16+p18 或 iNextOS p16+p29 直接写入逻辑"; exit 1; }
