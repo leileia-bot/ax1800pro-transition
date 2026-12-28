@@ -2,6 +2,12 @@
 
 本文件集中记录 `ax1800pro-transition` 的界面增强、固件安装器功能改动与维护记录；当前刷机流程与使用说明见 [README.md](README.md)。
 
+## 固件安装器文案更新：fnOS 收敛为单 LAN 桥接轻 NAS
+
+- **更新 fnOS 卡片与刷写确认弹窗**：去掉“默认启用 5G/2.4G WiFi AP / SSID AX1800Pro-fnOS / 管理页 192.168.1.1:8099 / admin·fnoswifi”旧说明，改为单 LAN 桥接 DHCP 客户端轻 NAS（`lan1/lan2/lan3/wan` 全部桥接 `br-lan1`，任意口上联，无 WiFi AP、无 NAT、无 DHCP 服务，不再固定 `192.168.1.1`，在主路由 DHCP 客户端列表查看 fnOS IP）。
+- **README 同步**：fnOS 安装说明与刷机后检查改为无 WiFi / 单 LAN 客户端描述，并移除默认 WiFi 差异说明中的 fnOS。
+- **构建门禁**：禁止旧 fnOS WiFi/固定管理地址文案回退，并要求卡片/弹窗包含“单 LAN 桥接 DHCP 客户端”与“主路由 DHCP 客户端列表”。
+
 ## 过渡固件内核回退：OpenWrt 25.12 / Linux 6.12.122
 
 - **原因**：过渡固件作为恢复与安装入口，优先选择稳定分支；OpenWrt `main` 的 6.18.68 快照内核继续保留为实验方向，不作为唯一过渡版本。
