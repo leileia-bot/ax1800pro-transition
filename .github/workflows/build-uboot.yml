@@ -54,6 +54,8 @@ jobs:
           git -C /tmp/uboot-src fetch --depth 1 origin "${UBOOT_COMMIT}"
           git -C /tmp/uboot-src checkout -q FETCH_HEAD
           cd /tmp/uboot-src
+          # 上游 index.html 为 CRLF，补丁上下文为 LF，先统一行尾再打补丁
+          sed -i 's/\r$//' u-boot-2016/failsafe/fsdata/index.html
           patch -p1 --batch < "${GITHUB_WORKSPACE}/uboot/patches/0001-failsafe-dual-boot-slot.patch"
           patch -p1 --batch < "${GITHUB_WORKSPACE}/uboot/patches/0002-reset-key-led-recovery.patch"
           cp "${GITHUB_WORKSPACE}/uboot/fsdata/bootslot.js" u-boot-2016/failsafe/fsdata/bootslot.js

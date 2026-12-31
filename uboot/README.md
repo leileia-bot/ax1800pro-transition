@@ -86,6 +86,7 @@ U-Boot `bootipq` 不是按 `0:HLOS` 的 bootconfig 值选内核，而是按 `roo
 git clone https://github.com/chenxin527/uboot-qsdk12.5-build.git
 cd uboot-qsdk12.5-build
 git checkout 9ce315735ac88fd0a7c7697bc527a8616ed0a972
+sed -i 's/\r$//' u-boot-2016/failsafe/fsdata/index.html
 patch -p1 < /path/to/0001-failsafe-dual-boot-slot.patch
 patch -p1 < /path/to/0002-reset-key-led-recovery.patch
 cp /path/to/uboot/fsdata/bootslot.js u-boot-2016/failsafe/fsdata/bootslot.js
