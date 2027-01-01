@@ -79,7 +79,7 @@
 
 1. 在新 U-Boot Web failsafe 的 **固件升级**页选择刷写目标槽为 **槽 B（p17）**。
 2. 上传 `transition-ax1800pro-factory.bin`，等待刷写完成。U-Boot 会写入 p17 内核和 p27（`rootfs_1`）过渡 rootfs，并把 `bootconfig` 的 firmware 槽位设为槽 B（`rootfs=1`），下次启动从 p17 引导；若原 BOOTCONFIG 损坏或缺失，刷写时会自动重建默认条目并同步主/备分区。
-3. 重启（或页面提示重启），设备应进入过渡固件。浏览器打开 `http://192.168.1.1`，默认用户 `root`、空密码。 无线默认：5G CN 信道 36 HE80 / 2.4G CN 信道 1 HE20，WPA2-PSK 密码 `12345678`（可进入无线页修改）。
+3. 重启（或页面提示重启），设备应进入过渡固件。浏览器打开 `http://192.168.1.1`，默认用户 `root`、空密码。 无线默认：5G CN 信道 157 HE80 / 2.4G CN 信道 6 HE20，WPA2-PSK 密码 `12345678`（可进入无线页修改）。
 4. 首次进入过渡固件后，确认系统正常运行、eMMC 分区表为双启动布局。U-Boot 已同时写入主/备 GPT；进入过渡固件后可再通过安装器核对或重刷 GPT，但不要使用旧版布局模板覆盖新 GPT。
 
 
@@ -123,9 +123,9 @@ python3 /usr/local/sbin/switch-bootslot-fnos.py 1 && sync && reboot
 
 ### 刷机后检查
 
-- 重启进入 iNextOS 后：确认 p29 根文件系统已自动扩容；p28 挂载到 `/downloads`；WiFi/网络接口正常。首次启动默认 WiFi（以最新构建为准）：SSID `iNextOS-WiFi`、密码 `12345678`、5GHz CN 信道 149 / 80MHz；Web 切到 2.4GHz 时固定 CN 信道 1 / 20MHz；同一时间仅启用一个 AP。
+- 重启进入 iNextOS 后：确认 p29 根文件系统已自动扩容；p28 挂载到 `/downloads`；WiFi/网络接口正常。首次启动默认 WiFi（以最新构建为准）：SSID `iNextOS-WiFi`、密码 `12345678`、5GHz CN 信道 157 / 80MHz；Web 切到 2.4GHz 时固定 CN 信道 6 / 20MHz；同一时间仅启用一个 AP。
 - 重启进入 fnOS 后：确认 p29 自动扩容为 10GiB 系统 rootfs、p30 挂载为 `/vol1` 存储；默认 SSH `root/root`；只开放 `wan` 网口，首启由上级路由器通过 DHCP 分配 IPv4/IPv6，在主路由/光猫 DHCP 客户端列表查看 fnOS 分配的 IP；`lan1/lan2/lan3` 与 `eth0` 仅在 fnOS 原生网络设置页显示状态、不参与网口设置；管理地址由上级路由器 DHCP 分配，无 WiFi AP、无 `8099` 管理页、无 NAT/DHCP 服务。
-- 重启进入 IMWrt 后：确认 p28 挂载为离线 kmod 源、p29 挂载为数据盘；WiFi-YES 最新构建首启默认 5G CN 信道 36 HE80 / 2.4G CN 信道 1 HE20，双频同名 SSID `✈`，WPA2-PSK 密码 `12345678`。
+- 重启进入 IMWrt 后：确认 p28 挂载为离线 kmod 源、p29 挂载为数据盘；WiFi-YES 最新构建首启默认 5G CN 信道 157 HE80 / 2.4G CN 信道 6 HE20，双频同名 SSID `✈`，WPA2-PSK 密码 `12345678`。
 
 > **首次连接提示**：以上 WiFi 默认值对应各固件仓库当前 `main` 代码；首次连接请以目标系统的 WiFi 管理页或实际配置为准。fnOS 为只开放 `wan` 单网口的轻 NAS，不提供默认 WiFi、桥接或 LAN 网口配置。
 - 若无法启动：断电后按住复位键上电，继续按住到红灯常亮，进入 U-Boot Web failsafe，查看当前启动槽并切回槽 B 进入过渡固件重新安装；不要反复插拔电源。若过渡固件能启动但卡死，同样按住复位到红灯常亮即可回到 U-Boot（不会再次被送进槽 B）。
@@ -179,7 +179,7 @@ IMWrt 的刷写同样通过本仓库过渡固件的 **服务 → 固件安装器
 - 内置 **服务 → 固件安装器**：使用本地 `fwgpt` 按 `/sys/class/block/mmcblk0/size` 动态生成兼容 / fnOS 两套主/备 GPT（写 GPT 后自动把主/备 `BOOTCONFIG` 强制设为槽 B），并提供 `curl`、`xz`、`unzip`、`e2fsprogs`、`kmod-fs-ext4` 等工具链。
 - 安装 iNextOS / fnOS / IMWrt 前都会先格式化 p28 并挂载，再尝试备份旧配置到 p28，然后格式化 p29（fnOS 还会格式化 p30 为 `fnos_data`）；普通 OpenWrt / factory.bin 保留 p28 数据，p29 已有文件系统时保留、无文件系统时准备为 ext4；p27 为过渡固件保留区，p18 留给普通固件/IMWrt；支持 iNextOS 主线测试版、fnOS 主线测试版、IMWrt WiFi-YES / WiFi-NO。
 - 过渡固件启动后由 `S99p29-automount` 检查 p29：已有有效文件系统则自动挂载到 `/mnt/mmcblk0p29`，仍为 raw 时跳过并记录日志，不自动格式化。
-- 过渡固件默认 WiFi：5G CN 信道 36 HE80、2.4G CN 信道 1 HE20，WPA2-PSK 密码 `12345678`；管理地址 `http://192.168.1.1`，默认 `root` 空密码；系统 → 备份与更新页的标准固件更新入口默认关闭，更新过渡固件请在 U-Boot 内操作，更新普通固件请在固件安装器内操作。
+- 过渡固件默认 WiFi：5G CN 信道 157 HE80、2.4G CN 信道 6 HE20，WPA2-PSK 密码 `12345678`；管理地址 `http://192.168.1.1`，默认 `root` 空密码；系统 → 备份与更新页的标准固件更新入口默认关闭，更新过渡固件请在 U-Boot 内操作，更新普通固件请在固件安装器内操作。
 - 内置自研 **Bootdeck** 深色恢复主题与移动端适配；主页数据来自只读 `fwinstaller dashboard`，界面布局与维护细节见 [CHANGELOG.md](CHANGELOG.md)。
 - `build-transition` 每月 1 日北京时间 08:00 自动解析最新 OpenWrt `openwrt-25.12` 分支并使用其自带的 6.12.x 内核，同时通过 `scripts/update-plugins.py` 同步上游最新 `daed-next`、`dae`；Bootdeck 主题随仓库本地构建；版本信息写入 `build-versions.txt` 和 Release 说明。
 - 过渡固件 Release 产物：`transition-ax1800pro-factory.bin`、`transition-ax1800pro-sysupgrade.bin`、`transition-ax1800pro.manifest`、`build-versions.txt`、`openwrt-commit.txt` 及 `sha256sums.txt`（构建配置未启用 initramfs，不发布 initramfs.itb）。GPT 模板/布局说明与 `fwgpt` 工具由 `build-gpt` 单独发布。

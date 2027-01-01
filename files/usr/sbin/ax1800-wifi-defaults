@@ -1,6 +1,6 @@
 #!/bin/sh
 # Enable radios/interfaces and apply unified CN defaults:
-# 5G: CN channel 36 HE80; 2.4G: CN channel 1 HE20
+# 5G: CN channel 157 HE80; 2.4G: CN channel 6 HE20
 # AP interfaces use WPA2-PSK with the unified password 12345678.
 [ -x /sbin/wifi ] || exit 0
 [ -s /etc/config/wireless ] || /sbin/wifi config >/dev/null 2>&1
@@ -17,18 +17,18 @@ for sec in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([^.]*\)=w
   case "$band" in
     5g)
       uci -q set wireless.$sec.country='CN'
-      uci -q set wireless.$sec.channel='36'
+      uci -q set wireless.$sec.channel='157'
       uci -q set wireless.$sec.htmode='HE80'
       ;;
     2g)
       uci -q set wireless.$sec.country='CN'
-      uci -q set wireless.$sec.channel='1'
+      uci -q set wireless.$sec.channel='6'
       uci -q set wireless.$sec.htmode='HE20'
       ;;
     *)
       case "$hwmode" in
-        11a) uci -q set wireless.$sec.country='CN'; uci -q set wireless.$sec.channel='36'; uci -q set wireless.$sec.htmode='HE80' ;;
-        11g) uci -q set wireless.$sec.country='CN'; uci -q set wireless.$sec.channel='1'; uci -q set wireless.$sec.htmode='HE20' ;;
+        11a) uci -q set wireless.$sec.country='CN'; uci -q set wireless.$sec.channel='157'; uci -q set wireless.$sec.htmode='HE80' ;;
+        11g) uci -q set wireless.$sec.country='CN'; uci -q set wireless.$sec.channel='6'; uci -q set wireless.$sec.htmode='HE20' ;;
       esac
       ;;
   esac

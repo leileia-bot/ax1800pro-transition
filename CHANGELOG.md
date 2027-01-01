@@ -2,6 +2,10 @@
 
 本文件集中记录 `ax1800pro-transition` 的界面增强、固件安装器功能改动与维护记录；当前刷机流程与使用说明见 [README.md](README.md)。
 
+## WiFi 默认值对齐 iNextOS 官方
+
+- **统一无线默认落参**：5G CN 信道 157 HE80、2.4G CN 信道 6 HE20，WPA2-PSK 密码 `12345678`；同步 README、构建门禁与发布说明。
+
 ## 文案同步：fnOS 收敛为 wan 单网口轻 NAS
 
 - **同步 fnOS 实际网络口径**：fnOS 只开放 `wan` 单网口用于网络配置，首次启动由上级路由器 DHCP 分配 IPv4/IPv6；`lan1/lan2/lan3` 与 `eth0` 仅在 fnOS 原生网络设置页显示物理接口状态，不参与网口设置。
